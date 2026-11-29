@@ -188,9 +188,10 @@
 "use strict";
 
 const MOTIVOS = ["Cliente ausente", "Endereço não encontrado", "Cliente recusou", "Não coube no carro",
-                 "Produto avariado", "Produto faltando", "Outro"];
+                 "Produto avariado", "Produto faltando", "Erro de carregamento", "Outro"];
 const QUEM_RECEBEU = ["Própria pessoa", "Familiar", "Vizinho", "Porteiro", "Outro"];
-const MOTIVOS_PARCIAL = ["Produto avariado", "Produto faltando", "Cliente recusou o produto", "Não coube no carro", "Outro"];
+const MOTIVOS_PARCIAL = ["Produto avariado", "Produto faltando", "Cliente recusou o produto", "Não coube no carro", "Erro de carregamento",
+                         "Outro"];
 const ICONES = {
   ligar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg>',
   ok: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',

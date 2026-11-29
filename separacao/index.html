@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0A0B0F">
+<title>Orbiway · Separação e carregamento</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #050506; --topo: #0D0F14; --card: #101115; --linha: #2A2D36; --texto: #F5F7FB; --suave: #9AA1B2;
+    --amarelo: #FFD400; --verde: #2FD27A; --verde-borda: #1D5C38; --laranja: #FF8A3D; --laranja-fundo: #1D1208;
+    --titulo: "Oswald", "Arial Narrow", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--texto);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+  button, input { font: inherit; }
+  .oculto { display: none !important; }
+  .topo { position: sticky; top: 0; z-index: 5; background: var(--topo); border-bottom: 3px solid var(--amarelo);
+    padding: calc(14px + env(safe-area-inset-top)) 18px 12px; }
+  .dentro, main { max-width: 620px; margin: 0 auto; }
+  .marca { font-family: var(--titulo); font-weight: 600; font-size: .76rem; letter-spacing: .3em; color: var(--amarelo);
+    text-transform: uppercase; }
+  h1 { font-family: var(--titulo); font-weight: 700; font-size: 1.75rem; letter-spacing: .02em; margin: 2px 0 0;
+    line-height: 1.12; text-transform: uppercase; }
+  .sub { color: var(--suave); font-size: .92rem; margin-top: 4px; }
+  .contagem { display: flex; justify-content: space-between; gap: 12px; margin-top: 8px; font-size: .92rem; color: var(--suave); }
+  .barra { height: 8px; background: var(--linha); border-radius: 99px; overflow: hidden; margin-top: 8px; }
+  .barra i { display: block; height: 100%; background: var(--verde); transition: width .25s ease; }
+  .trocar { background: none; border: 0; color: var(--suave); text-decoration: underline; font-size: .82rem; padding: 6px 0 0;
+    cursor: pointer; }
+  main { padding: 16px 18px 110px; }
+  .rotulo { font-family: var(--titulo); font-size: .74rem; letter-spacing: .18em; color: var(--suave); margin: 14px 0 8px;
+    text-transform: uppercase; }
+  .escolhas { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .escolha { background: var(--card); border: 1px solid var(--linha); border-radius: 16px; color: var(--texto);
+    padding: 18px 10px; cursor: pointer; font-size: 1.08rem; font-weight: 600; }
+  .escolha small { display: block; font-size: .82rem; font-weight: 400; color: var(--suave); margin-top: 6px; }
+  .escolha.marcada { background: var(--amarelo); border-color: var(--amarelo); color: #111; }
+  .escolha.marcada small { color: #3b3200; }
+  .escolha:disabled { opacity: .4; cursor: default; }
+  .campo { width: 100%; background: var(--card); border: 1px solid var(--linha); border-radius: 14px; color: var(--texto);
+    padding: 15px 18px; font-size: 1.1rem; outline: none; }
+  .campo:focus { border-color: var(--amarelo); }
+  .caixa { background: var(--card); border: 1px solid var(--linha); border-radius: 16px; padding: 14px 18px; margin-top: 14px;
+    line-height: 1.6; }
+  .caixa b { color: var(--amarelo); }
+  .aviso { background: var(--laranja-fundo); border: 1px solid var(--laranja); color: #F7C7A0; border-radius: 16px;
+    padding: 12px 16px; margin-bottom: 12px; line-height: 1.45; font-size: .93rem; }
+  .caixa + .aviso { margin-top: 14px; }
+  .grupo { font-family: var(--titulo); font-weight: 600; font-size: .84rem; letter-spacing: .14em; color: var(--amarelo);
+    margin: 20px 2px 10px; text-transform: uppercase; }
+  .volume { background: var(--card); border: 1px solid var(--linha); border-radius: 16px; padding: 14px 16px; margin-bottom: 12px; }
+  .volume .nome { font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+  .selos { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; font-size: .86rem; color: var(--suave); }
+  .selo { border: 1px solid var(--linha); border-radius: 8px; padding: 3px 9px; color: var(--texto); font-weight: 700; }
+  /* Mesmos destaques em amarelo da folha de separação: CD, orçamento ou a linha inteira. */
+  .selo.amarelo { background: #FFE54C; border-color: #FFE54C; color: #111; }
+  .volume.inteira { background: #FFF08A; border-color: #FFE54C; color: #111; }
+  .volume.inteira .selos, .volume.inteira .situacao, .volume.inteira .trocar { color: #3b3200; }
+  .volume.inteira .selo { border-color: #8f7d00; color: #111; }
+  .volume.conferido { border: 2px solid var(--verde); }
+  .volume.faltou { border: 2px solid var(--laranja); }
+  .situacao { margin-top: 10px; font-size: .9rem; color: var(--verde); }
+  .volume.faltou .situacao { color: var(--laranja); }
+  .volume.inteira.conferido .situacao { color: #0f6b37; }
+  .volume.inteira.faltou .situacao { color: #8a3a00; }
+  .acoes { display: grid; grid-template-columns: 1.4fr 1fr; gap: 10px; margin-top: 12px; }
+  .pergunta { margin-top: 12px; font-weight: 700; }
+  .btn { width: 100%; min-height: 48px; border: 1px solid var(--linha); border-radius: 12px; background: #1C1D23;
+    color: var(--texto); font-weight: 700; cursor: pointer; padding: 8px 10px; }
+  .btn.amarelo { background: var(--amarelo); border-color: var(--amarelo); color: #111; }
+  .btn.verde { background: #1F9D58; border-color: #1F9D58; color: #fff; }
+  .btn.nao { background: transparent; border-color: var(--laranja); color: var(--laranja); font-size: .9rem; }
+  .volume.inteira .btn.nao { border-color: #8a3a00; color: #8a3a00; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn + .btn { margin-top: 12px; }
+  .acoes .btn + .btn { margin-top: 0; }
+  .rodape { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 18px calc(12px + env(safe-area-inset-bottom));
+    background: rgba(5,5,6,.96); border-top: 1px solid var(--linha); }
+  .rodape .btn { display: block; max-width: 620px; margin: 0 auto; }
+  .erro { background: var(--card); border: 1px solid var(--laranja); border-radius: 16px; padding: 20px; margin-top: 20px; }
+  textarea.campo { min-height: 100px; resize: vertical; margin: 12px 0; font-size: .86rem; }
+</style>
+</head>
+<body>
+<header class="topo"><div class="dentro" id="topo"><div class="marca">Orbiway · CD4</div></div></header>
+<main id="app"><div class="caixa">Carregando a rota...</div></main>
+<div class="rodape oculto" id="rodape"></div>
+
+<script>
+"use strict";
+
+// A mesma ordem e os mesmos campos do volumes_do_pacote do Orbiway: a posição na lista identifica a caixa.
+function listarVolumes(paradas) {
+  const lista = [];
+  paradas.forEach(([parada, filial, orcamento, loja, itens]) => {
+    itens.forEach(([cd, destaque, codigo, descricao, quantidade, porUnidade, linhaBranca]) => {
+      for (let unidade = 1; unidade <= quantidade; unidade++) {
+        for (let volume = 1; volume <= Math.max(porUnidade, 1); volume++) {
+          lista.push({ indice: lista.length, parada, filial, orcamento, loja, cd, destaque, codigo, descricao,
+                       unidade, unidades: quantidade, volume, volumes: porUnidade, lb: linhaBranca });
+        }
+      }
+    });
+  });
+  return lista;
+}
+// fim de listarVolumes
+
+const PAPEIS = { S: "Separação", C: "Carregamento" };
+const PARTES = { LB: "Linha branca", MO: "Móveis e demais" };
+const app = document.getElementById("app");
+const topo = document.getElementById("topo");
+const rodape = document.getElementById("rodape");
+let rota = null, volumes = [], repetidos = new Map(), sessao = null, confirmando = null;
+
+const agora = () => Date.now() / 1000;
+const dataCurta = (iso) => iso.slice(8, 10) + "/" + iso.slice(5, 7);
+const hora = (instante) => new Date(instante * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+const quantos = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+
+function el(tag, classe, texto) {
+  const no = document.createElement(tag);
+  if (classe) no.className = classe;
+  if (texto !== undefined) no.textContent = texto;
+  return no;
+}
+
+function botao(classe, texto, aoTocar) {
+  const no = el("button", classe, texto);
+  no.type = "button";
+  no.onclick = aoTocar;
+  return no;
+}
+
+function guardar(chave, valor) {
+  try { localStorage.setItem(chave, JSON.stringify(valor)); } catch (e) { /* aba anônima: fica só na memória */ }
+}
+
+function lembrar(chave) {
+  try { return JSON.parse(localStorage.getItem(chave) || "null"); } catch (e) { return null; }
+}
+
+const chaveSessao = (s) => `orbiway:sep:${rota.id}:${s.pa}:${s.pt}:${s.n.trim().toLowerCase()}`;
+
+function salvar() {
+  guardar(chaveSessao(sessao), sessao);
+  guardar(`orbiway:sep:${rota.id}:ultima`, chaveSessao(sessao));
+}
+
+function b64urlParaBytes(texto) {
+  const b64 = texto.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((texto.length + 3) % 4);
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+function bytesParaB64url(bytes) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function passarPorStream(bytes, stream) {
+  const saida = new Blob([bytes]).stream().pipeThrough(stream);
+  return new Uint8Array(await new Response(saida).arrayBuffer());
+}
+
+// Aceita tanto o fragmento do link quanto a mensagem inteira colada do WhatsApp.
+function codigoDaRota(texto) {
+  let bruto = String(texto || "");
+  try { bruto = decodeURIComponent(bruto); } catch (e) { /* já veio sem %XX */ }
+  const inicio = bruto.indexOf("#s.");
+  if (inicio < 0) return "";
+  // Celular às vezes troca - e _ ou quebra a linha no meio do link copiado.
+  return bruto.slice(inicio + 3).replace(/\+/g, "-").replace(/\//g, "_").replace(/[^A-Za-z0-9_-]/g, "");
+}
+
+const LINK_CORTADO = "O link chegou cortado. Copie a mensagem inteira da rota e cole aqui embaixo.";
+
+async function abrir(codigo) {
+  if (!codigo) throw new Error(LINK_CORTADO);
+  if (typeof DecompressionStream === "undefined" || typeof CompressionStream === "undefined") {
+    throw new Error("Este navegador está desatualizado. Atualize o Chrome (ou o Safari) e abra o link de novo.");
+  }
+  let dados;
+  try {
+    const bytes = await passarPorStream(b64urlParaBytes(codigo), new DecompressionStream("deflate"));
+    dados = JSON.parse(new TextDecoder().decode(bytes));
+  } catch (e) {
+    throw new Error(LINK_CORTADO);
+  }
+  if (!dados || dados.v !== 1 || !Array.isArray(dados.p)) throw new Error("Link inválido. Peça um novo link para o CD.");
+  return dados;
+}
+
+function iniciar(dados, codigo) {
+  rota = dados;
+  if (codigo && location.hash !== "#s." + codigo) history.replaceState(null, "", "#s." + codigo);
+  volumes = listarVolumes(rota.p);
+  const paradas = new Map();
+  volumes.forEach((v) => paradas.set(v.descricao, (paradas.get(v.descricao) || new Set()).add(v.parada)));
+  repetidos = new Map([...paradas].filter(([, s]) => s.size > 1).map(([d, s]) => [d, [...s].sort((a, b) => b - a)]));
+  const ultima = lembrar(`orbiway:sep:${rota.id}:ultima`);
+  sessao = ultima ? lembrar(ultima) : null;
+  // Mesmo com conferência em andamento passa pela entrada: no mesmo celular pode ser outra pessoa.
+  telaEntrada();
+}
+
+function cabecalho(marca, titulo, sub) {
+  topo.innerHTML = "";
+  topo.append(el("div", "marca", marca), el("h1", "", titulo));
+  if (sub) topo.append(el("div", "sub", sub));
+}
+
+function telaEntrada() {
+  const escolha = { pa: sessao ? sessao.pa : "", pt: sessao ? sessao.pt : "", n: sessao ? sessao.n : lembrar("orbiway:nome") || "" };
+  const desenhar = () => {
+    cabecalho("Orbiway · CD4", "Separação e carregamento", `Rota ${rota.r} · entrega ${dataCurta(rota.d)}`);
+    app.innerHTML = "";
+    rodape.className = "rodape";
+    rodape.innerHTML = "";
+    const comecar = botao("btn amarelo", "Começar", () => {
+      const nome = escolha.n.trim().replace(/\s+/g, " ");
+      const nova = { pa: escolha.pa, pt: escolha.pa === "S" ? escolha.pt : "", n: nome };
+      // Mesmo nome, função e parte: continua de onde parou.
+      sessao = lembrar(chaveSessao(nova)) || { ...nova, i: Math.floor(agora()), m: {} };
+      guardar("orbiway:nome", nome);
+      salvar();
+      telaLista();
+    });
+    const liberar = () => {
+      comecar.disabled = !(escolha.n.trim() && escolha.pa && (escolha.pa === "C" || escolha.pt));
+      const salva = !comecar.disabled && lembrar(chaveSessao({ pa: escolha.pa, pt: escolha.pa === "S" ? escolha.pt : "",
+        n: escolha.n.trim().replace(/\s+/g, " ") }));
+      comecar.textContent = salva ? "Continuar de onde parou" : "Começar";
+    };
+    const opcoes = (campo, lista) => {
+      const grade = el("div", "escolhas");
+      lista.forEach(([valor, titulo, texto, vazio]) => {
+        const no = botao("escolha" + (escolha[campo] === valor ? " marcada" : ""), titulo, () => { escolha[campo] = valor; desenhar(); });
+        no.append(el("small", "", texto));
+        no.disabled = !!vazio;
+        grade.append(no);
+      });
+      return grade;
+    };
+    app.append(el("div", "rotulo", "O que você vai fazer"),
+      opcoes("pa", [["S", "Separação", "pode ter mais de uma pessoa"], ["C", "Carregamento", "uma pessoa"]]));
+    if (escolha.pa === "S") {
+      const linha = volumes.filter((v) => v.lb).length;
+      app.append(el("div", "rotulo", "Qual parte"),
+        opcoes("pt", [["LB", PARTES.LB, quantos(linha, "volume", "volumes"), !linha],
+                      ["MO", PARTES.MO, quantos(volumes.length - linha, "volume", "volumes"), linha === volumes.length]]));
+    }
+    const nome = el("input", "campo");
+    nome.placeholder = "Digite seu nome";
+    nome.maxLength = 40;
+    nome.value = escolha.n;
+    nome.oninput = () => { escolha.n = nome.value; liberar(); };
+    const itens = rota.p.reduce((soma, p) => soma + p[4].length, 0);
+    const resumo = el("div", "caixa");
+    resumo.append(`${quantos(rota.p.length, "pedido", "pedidos")} · ${quantos(itens, "item", "itens")} · `,
+      el("b", "", quantos(volumes.length, "volume", "volumes")), el("br"),
+      "Cada pessoa que separa abre o mesmo link no seu celular e confere o que pegou. O Orbiway junta tudo quando os resultados chegam.");
+    app.append(el("div", "rotulo", "Seu nome"), nome, resumo);
+    rodape.append(comecar);
+    liberar();
+  };
+  desenhar();
+}
+
+const visiveis = () => sessao.pa === "C" ? volumes : volumes.filter((v) => (sessao.pt === "LB") === !!v.lb);
+const faltaTexto = () => sessao.pa === "C" ? "não carregado" : "não encontrado";
+
+function atualizarTopo() {
+  const lista = visiveis();
+  const marcas = lista.map((v) => sessao.m[v.indice]).filter(Boolean);
+  const feitos = marcas.filter((m) => m[0] === "C").length;
+  const faltando = marcas.length - feitos;
+  cabecalho(`${PAPEIS[sessao.pa]}${sessao.pt ? " · " + PARTES[sessao.pt] : ""} · ${sessao.n}`, `Rota ${rota.r}`,
+    sessao.pa === "C" && lista.length ? `Ordem: comece pela parada ${lista[0].parada} (fundo do caminhão)` : "");
+  const contagem = el("div", "contagem");
+  contagem.append(el("span", "", `${feitos} de ${quantos(lista.length, "volume", "volumes")}`),
+    el("span", "", faltando ? `${faltando} faltando` : ""));
+  const barra = el("div", "barra");
+  const cheio = el("i");
+  cheio.style.width = (lista.length ? (100 * feitos) / lista.length : 0) + "%";
+  barra.append(cheio);
+  topo.append(contagem, barra, botao("trocar", "Trocar de função ou de nome", telaEntrada));
+}
+
+function marcar(v, situacao, confirmada, cartao) {
+  sessao.m[v.indice] = [situacao, Math.max(0, Math.round((agora() - sessao.i) * 10) / 10), confirmada ? 1 : 0];
+  redesenhar(v, cartao);
+}
+
+function redesenhar(v, cartao) {
+  confirmando = null;
+  salvar();
+  cartao.replaceWith(cartaoDoVolume(v));
+  atualizarTopo();
+}
+
+function cartaoDoVolume(v) {
+  const marca = sessao.m[v.indice];
+  const cartao = el("div", "volume" + (v.destaque & 4 ? " inteira" : "") +
+    (marca ? (marca[0] === "C" ? " conferido" : " faltou") : ""));
+  const selos = el("div", "selos");
+  selos.append(el("span", "selo" + (v.destaque & 1 ? " amarelo" : ""), "CD " + String(v.cd).padStart(2, "0")));
+  if (v.destaque & 2) selos.append(el("span", "selo amarelo", "Orç. " + v.orcamento));
+  selos.append(v.volumes ? el("span", "selo", `Vol ${v.volume}/${v.volumes}`) : el("span", "", "volumes não cadastrados"));
+  if (v.unidades > 1) selos.append(el("span", "selo", `unid. ${v.unidade}/${v.unidades}`));
+  cartao.append(el("div", "nome", v.descricao), selos);
+  if (marca) {
+    const quando = hora(sessao.i + marca[1]);
+    cartao.append(el("div", "situacao", marca[0] === "C"
+      ? `✓ conferido · ${sessao.n} · ${quando}${marca[2] ? ` · parada ${v.parada} confirmada` : ""}`
+      : `Marcado como ${faltaTexto()} · ${quando}`),
+      botao("trocar", "Desfazer", () => { delete sessao.m[v.indice]; redesenhar(v, cartao); }));
+    return cartao;
+  }
+  const acoes = el("div", "acoes");
+  if (confirmando === v.indice) {
+    acoes.append(botao("btn verde", `Sim, parada ${v.parada}`, () => marcar(v, "C", true, cartao)),
+      botao("btn", "Voltar", () => redesenhar(v, cartao)));
+    cartao.append(el("div", "pergunta", `Esta caixa é da parada ${v.parada}?`), acoes);
+    return cartao;
+  }
+  acoes.append(botao("btn verde", "Conferir", () => {
+    if (!repetidos.has(v.descricao)) return marcar(v, "C", false, cartao);
+    confirmando = v.indice;
+    cartao.replaceWith(cartaoDoVolume(v));
+  }), botao("btn nao", sessao.pa === "C" ? "Não carregado" : "Não encontrado", () => marcar(v, "N", false, cartao)));
+  cartao.append(acoes);
+  return cartao;
+}
+
+function telaLista() {
+  confirmando = null;
+  atualizarTopo();
+  app.innerHTML = "";
+  const lista = visiveis();
+  const nomes = new Set(lista.map((v) => v.descricao));
+  repetidos.forEach((paradas, descricao) => {
+    if (!nomes.has(descricao)) return;
+    const todas = paradas.slice(0, -1).join(", ") + " e " + paradas[paradas.length - 1];
+    app.append(el("div", "aviso", `Atenção: ${descricao} em ${paradas.length} paradas (${todas}). Confirme a parada nessas caixas.`));
+  });
+  let grupo = "";
+  lista.forEach((v) => {
+    const titulo = `Parada ${v.parada} · Orç. ${v.orcamento} · ${v.loja}`;
+    if (titulo !== grupo) app.append(el("div", "grupo", (grupo = titulo)));
+    app.append(cartaoDoVolume(v));
+  });
+  rodape.className = "rodape";
+  rodape.innerHTML = "";
+  rodape.append(botao("btn amarelo", "Ver resumo e enviar", telaEnvio));
+  window.scrollTo(0, 0);
+}
+
+function resumo() {
+  const lista = visiveis();
+  const marcas = lista.filter((v) => sessao.m[v.indice])
+    .map((v) => [v.indice, ...sessao.m[v.indice]]).sort((a, b) => a[2] - b[2]);
+  let anterior = 0, rapidas = 0;
+  marcas.forEach(([, situacao, segundos]) => {
+    if (situacao === "C" && segundos - anterior < rota.min) rapidas++;
+    anterior = segundos;
+  });
+  const feitos = marcas.filter((m) => m[1] === "C").length;
+  return { lista, marcas, rapidas, feitos, duracao: anterior,
+           media: feitos ? Math.round(anterior / feitos) : null,
+           faltando: lista.filter((v) => (sessao.m[v.indice] || [])[0] !== "C") };
+}
+
+async function montarMensagem(r) {
+  const pacote = { v: 1, id: rota.id, r: rota.r, d: rota.d, g: rota.g || 0, pa: sessao.pa, pt: sessao.pt, n: sessao.n,
+                   i: sessao.i, f: sessao.i + r.duracao, e: Math.floor(agora()), min: rota.min, p: rota.p, m: r.marcas };
+  const bytes = new TextEncoder().encode(JSON.stringify(pacote));
+  const codigo = "ORS1." + bytesParaB64url(await passarPorStream(bytes, new CompressionStream("deflate")));
+  const verbo = sessao.pa === "C" ? "carregados" : "separados";
+  return [`Orbiway: ${PAPEIS[sessao.pa].toLowerCase()}${sessao.pt ? ` (${PARTES[sessao.pt]})` : ""} da rota ${rota.r} (${dataCurta(rota.d)})`,
+          sessao.n, `${r.feitos} de ${quantos(r.lista.length, "volume", "volumes")} ${verbo}`, "", codigo].join("\n");
+}
+
+async function telaEnvio() {
+  const r = resumo();
+  // Montada antes do toque: o iPhone só deixa copiar se a cópia acontecer na hora do toque.
+  const mensagem = await montarMensagem(r);
+  cabecalho(`${PAPEIS[sessao.pa]} · ${sessao.n}`, `Rota ${rota.r} · ${r.faltando.length ? "resumo" : "concluída"}`,
+    sessao.pt ? PARTES[sessao.pt] : "");
+  app.innerHTML = "";
+  const verbo = sessao.pa === "C" ? "carregados" : "separados";
+  const geral = el("div", "caixa");
+  geral.append(`${PAPEIS[sessao.pa]}: `, el("b", "", sessao.n), el("br"),
+    `${r.feitos} de ${quantos(r.lista.length, "volume", "volumes")} ${verbo}`, el("br"),
+    r.marcas.length ? `Início ${hora(sessao.i)} · fim ${hora(sessao.i + r.duracao)}` : `Início ${hora(sessao.i)}`);
+  app.append(geral);
+  r.faltando.forEach((v) => {
+    const caixa = v.volumes ? ` vol ${v.volume}/${v.volumes}` : "";
+    const estado = sessao.m[v.indice] ? `marcado como ${faltaTexto()}` : "sem marcação";
+    app.append(el("div", "aviso", `Parada ${v.parada} · ${v.descricao}${caixa}: ${estado}.`));
+  });
+  const tempo = [r.media === null ? "Nenhum volume conferido" : `Tempo médio: ${r.media} s por volume`,
+    r.rapidas ? quantos(r.rapidas, "conferência muito rápida", "conferências muito rápidas") : "nenhuma conferência rápida demais"];
+  app.append(el("div", "caixa", tempo.join(" · ")));
+  const campo = el("textarea", "campo");
+  campo.value = mensagem;
+  const copiar = botao("btn", "Copiar código do resultado", async () => {
+    try {
+      await navigator.clipboard.writeText(mensagem);
+      copiar.textContent = "Copiado. Cole na conversa do WhatsApp";
+    } catch (e) {
+      app.append(campo);
+      campo.select();
+      copiar.textContent = "Segure o dedo no texto abaixo e copie";
+    }
+  });
+  app.append(el("div", "rotulo", "Enviar para o CD"),
+    botao("btn amarelo", "Enviar resultado no WhatsApp", () => { location.href = `https://wa.me/${rota.w}?text=${encodeURIComponent(mensagem)}`; }),
+    copiar);
+  rodape.className = "rodape";
+  rodape.innerHTML = "";
+  rodape.append(botao("btn", "Voltar para a lista", telaLista));
+  window.scrollTo(0, 0);
+}
+
+function telaDeColagem(mensagem) {
+  cabecalho("Orbiway · CD4", "Não foi possível abrir", "");
+  app.innerHTML = "";
+  const caixa = el("div", "erro", mensagem);
+  const campo = el("textarea", "campo");
+  campo.placeholder = "Cole aqui a mensagem da rota";
+  const tentar = async () => {
+    const codigo = codigoDaRota(campo.value);
+    if (!codigo) return;
+    try { iniciar(await abrir(codigo), codigo); } catch (e) { caixa.firstChild.textContent = e.message; }
+  };
+  campo.oninput = tentar;
+  caixa.append(campo, botao("btn amarelo", "Abrir a rota", tentar));
+  app.append(caixa);
+}
+
+// Guarda a página no celular para ela abrir de novo sem internet.
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+window.addEventListener("hashchange", () => location.reload());
+
+(async () => {
+  try {
+    iniciar(await abrir(codigoDaRota(location.hash)), "");
+  } catch (erro) {
+    telaDeColagem(erro.message || String(erro));
+  }
+})();
+</script>
+</body>
+</html>
