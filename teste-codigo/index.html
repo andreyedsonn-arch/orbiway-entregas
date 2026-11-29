@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Orbiway · Teste de código de barras</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #050506; color: #F5F7FB; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { background: #0D0F14; border-bottom: 3px solid #FFD400; padding: 16px 18px 12px; }
+  h1 { margin: 2px 0 0; font-size: 1.35rem; text-transform: uppercase; }
+  .marca { color: #FFD400; font-size: .74rem; letter-spacing: .3em; font-weight: 700; }
+  .sub { color: #9AA1B2; font-size: .86rem; margin-top: 4px; }
+  main { max-width: 620px; margin: 0 auto; padding: 14px 18px 30px; }
+  .btn { display: block; width: 100%; min-height: 52px; margin-bottom: 10px; border-radius: 12px; border: 1px solid #2A2D36;
+    background: #1C1D23; color: #F5F7FB; font: 700 1rem system-ui, sans-serif; cursor: pointer; text-align: center; padding: 14px; }
+  .btn.amarelo { background: #FFD400; border-color: #FFD400; color: #111; }
+  video { width: 100%; border-radius: 14px; background: #000; margin-bottom: 10px; max-height: 46vh; object-fit: cover; }
+  .oculto { display: none; }
+  .aviso { color: #FF8A3D; margin: 6px 0 12px; line-height: 1.4; }
+  .leitura { background: #101115; border: 2px solid #2A2D36; border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; line-height: 1.5;
+    overflow-wrap: anywhere; }
+  .leitura.serve { border-color: #2FD27A; }
+  .leitura b { display: block; }
+  .leitura small { color: #9AA1B2; }
+</style>
+</head>
+<body>
+<header>
+  <div class="marca">ORBIWAY · CD4</div>
+  <h1>Teste de código de barras</h1>
+  <div class="sub" id="leitor">Preparando o leitor...</div>
+</header>
+<main>
+  <button class="btn amarelo" id="camera" type="button">Abrir a câmera</button>
+  <video id="video" class="oculto" playsinline muted></video>
+  <label class="btn">Tirar foto da etiqueta<input id="foto" type="file" accept="image/*" capture="environment" class="oculto"></label>
+  <div class="aviso" id="aviso"></div>
+  <div id="lidos"></div>
+  <button class="btn" id="copiar" type="button">Copiar as leituras</button>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/barcode-detector@3.0.8/dist/iife/ponyfill.js"></script>
+<script>
+"use strict";
+const FORMATOS = ["code_128", "ean_13", "ean_8", "itf", "code_39", "upc_a", "qr_code"];
+const lidos = new Map();
+let leitor = null, nomeDoLeitor = "", abertaEm = 0;
+const $ = (id) => document.getElementById(id);
+
+// O que o número lido significa: o formato da planilha do WMS é o GTIN de 13 dígitos, ou ele seguido de volume e total.
+function interpretar(bruto) {
+  const texto = String(bruto).replace(/^\]C1/, "").replace(/[()\s\u001d]/g, "");
+  let m = texto.match(/^8006(\d)(\d{13})(\d{2})(\d{2})(?:21(.+))?$/);
+  if (m) {
+    return { serve: true, planilha: m[2] + m[3] + m[4],
+             texto: `Produto ${m[2]} · volume ${+m[3]} de ${+m[4]}${m[5] ? ` · série ${m[5]}` : " · sem número de série"}` };
+  }
+  m = texto.match(/^(\d{13})(\d{2})(\d{2})$/);
+  if (m) return { serve: true, planilha: texto, texto: `Produto ${m[1]} · volume ${+m[2]} de ${+m[3]}` };
+  if (/^\d{13}$/.test(texto)) return { serve: true, planilha: texto, texto: "Código do produto (13 dígitos)" };
+  return { serve: false, planilha: "", texto: "Não é o código do produto. Tente o outro código da etiqueta." };
+}
+
+async function preparar() {
+  let nativo = false;
+  if ("BarcodeDetector" in window) {
+    const aceitos = await window.BarcodeDetector.getSupportedFormats();
+    nativo = aceitos.includes("code_128") && aceitos.includes("ean_13");
+    if (nativo) leitor = new window.BarcodeDetector({ formats: FORMATOS.filter((f) => aceitos.includes(f)) });
+  }
+  if (!nativo) {
+    if (!window.BarcodeDetectionAPI) throw new Error("Não deu para carregar o leitor. Confira a internet e abra de novo.");
+    leitor = new window.BarcodeDetectionAPI.BarcodeDetector({ formats: FORMATOS });
+  }
+  nomeDoLeitor = nativo ? "leitor do próprio celular" : "leitor da página";
+  $("leitor").textContent = `Usando o ${nomeDoLeitor}.`;
+}
+
+function mostrar(codigo, como) {
+  const chave = codigo.rawValue;
+  if (lidos.has(chave)) return false;
+  const info = interpretar(chave);
+  const segundos = como === "câmera" ? ((Date.now() - abertaEm) / 1000).toFixed(1) : "";
+  lidos.set(chave, { ...info, bruto: chave, formato: codigo.format, como, segundos });
+  const caixa = document.createElement("div");
+  caixa.className = "leitura" + (info.serve ? " serve" : "");
+  const titulo = document.createElement("b");
+  titulo.textContent = info.texto;
+  const numero = document.createElement("div");
+  numero.textContent = chave.replace(/\u001d/g, " ");
+  const detalhe = document.createElement("small");
+  detalhe.textContent = `${codigo.format} · por ${como}${segundos ? ` · ${segundos} s depois de abrir` : ""}`;
+  caixa.append(titulo, numero, detalhe);
+  $("lidos").prepend(caixa);
+  if (navigator.vibrate) navigator.vibrate(80);
+  return true;
+}
+
+async function ler(imagem, como) {
+  const codigos = await leitor.detect(imagem);
+  codigos.forEach((c) => mostrar(c, como));
+  return codigos;
+}
+
+async function varrer(video) {
+  if (video.readyState >= 2) {
+    try { await ler(video, "câmera"); } catch (e) { $("aviso").textContent = "Falha na leitura: " + e.message; }
+  }
+  if (video.srcObject) setTimeout(() => varrer(video), 200);
+}
+
+$("camera").onclick = async () => {
+  const video = $("video");
+  if (video.srcObject) {
+    video.srcObject.getTracks().forEach((t) => t.stop());
+    video.srcObject = null;
+    video.className = "oculto";
+    $("camera").textContent = "Abrir a câmera";
+    return;
+  }
+  try {
+    video.srcObject = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+    await video.play();
+  } catch (e) {
+    $("aviso").textContent = "A câmera não abriu. Permita o uso da câmera, ou abra o link no Chrome ou no Safari.";
+    return;
+  }
+  abertaEm = Date.now();
+  video.className = "";
+  $("camera").textContent = "Fechar a câmera";
+  $("aviso").textContent = "";
+  varrer(video);
+};
+
+$("foto").onchange = async (evento) => {
+  const arquivo = evento.target.files[0];
+  if (!arquivo) return;
+  $("aviso").textContent = "Lendo a foto...";
+  try {
+    const achados = await ler(await createImageBitmap(arquivo), "foto");
+    $("aviso").textContent = achados.length ? "" : "Nenhum código lido nesta foto. Chegue mais perto e evite reflexo.";
+  } catch (e) {
+    $("aviso").textContent = "Não deu para ler a foto: " + e.message;
+  }
+  evento.target.value = "";
+};
+
+$("copiar").onclick = async () => {
+  const aparelho = /iPhone|iPad/.test(navigator.userAgent) ? "iPhone" : /Android/.test(navigator.userAgent) ? "Android" : "computador";
+  const linhas = [`Teste de código de barras · ${aparelho} · ${nomeDoLeitor}`,
+    ...[...lidos.values()].map((l) => `${l.bruto.replace(/\u001d/g, " ")} | ${l.formato} | ${l.como} ${l.segundos} | ${l.planilha}`)];
+  try {
+    await navigator.clipboard.writeText(linhas.join("\n"));
+    $("copiar").textContent = "Copiado. Cole na conversa";
+  } catch (e) {
+    $("aviso").textContent = linhas.join(" / ");
+  }
+};
+
+preparar().catch((e) => { $("leitor").textContent = e.message; });
+</script>
+</body>
+</html>
