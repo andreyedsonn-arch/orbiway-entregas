@@ -37,6 +37,7 @@
   .rotulo { font-family: var(--titulo); font-size: .74rem; letter-spacing: .18em; color: var(--suave); margin: 14px 0 8px;
     text-transform: uppercase; }
   .escolhas { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .escolhas > :nth-child(3):last-child { grid-column: 1 / -1; }
   .escolha { background: var(--card); border: 1px solid var(--linha); border-radius: 16px; color: var(--texto);
     padding: 18px 10px; cursor: pointer; font-size: 1.08rem; font-weight: 600; }
   .escolha small { display: block; font-size: .82rem; font-weight: 400; color: var(--suave); margin-top: 6px; }
@@ -60,6 +61,26 @@
   .selo { border: 1px solid var(--linha); border-radius: 8px; padding: 3px 9px; color: var(--texto); font-weight: 700; }
   /* Mesmos destaques em amarelo da folha de separação: CD, orçamento ou a linha inteira. */
   .selo.amarelo { background: #FFE54C; border-color: #FFE54C; color: #111; }
+  /* De onde sai a caixa: cor própria para cada caso, sem repetir o verde de conferido nem o azul do volume. */
+  .origem { border-radius: 8px; padding: 4px 11px; font-family: var(--titulo); font-weight: 700; font-size: 1rem;
+    letter-spacing: .06em; border: 2px solid transparent; }
+  .origem.estoque { background: #F5F7FB; color: #111; border-color: #111; }
+  .origem.reserva { background: #7C3AED; color: #fff; }
+  .origem.coletar { background: #D92D20; color: #fff; }
+  /* Caixas do mesmo produto dentro de uma moldura, com o nome uma vez: é uma mercadoria, não várias. */
+  .conjunto { border: 3px solid #1F6FEB; border-radius: 18px; padding: 10px; margin-bottom: 14px; background: #0B1526; }
+  .faixa-conjunto { background: #1F6FEB; color: #fff; border-radius: 10px; padding: 9px 12px; font-family: var(--titulo);
+    font-weight: 700; font-size: 1.1rem; letter-spacing: .04em; text-transform: uppercase; }
+  .faixa-conjunto small { display: block; font: 400 .88rem system-ui, sans-serif; letter-spacing: 0; text-transform: none;
+    margin-top: 3px; }
+  .conjunto > .nome { font-weight: 700; line-height: 1.35; margin: 10px 4px 0; overflow-wrap: anywhere; }
+  .conjunto > .selos { margin: 8px 4px 2px; }
+  .conjunto .volume { margin: 8px 0 0; }
+  .conjunto.inteira { background: #FFF08A; color: #111; }
+  .conjunto.inteira > .selos .selo:not(.amarelo) { border-color: #8f7d00; color: #111; }
+  /* Produto de várias caixas: azul cheio e maior, sem se confundir com o amarelo do CD. */
+  .selo.varios, .volume.inteira .selo.varios { background: #1F6FEB; border-color: #1F6FEB; color: #fff;
+    font-size: 1.15rem; letter-spacing: .04em; padding: 5px 14px; }
   .volume.inteira { background: #FFF08A; border-color: #FFE54C; color: #111; }
   .volume.inteira .selos, .volume.inteira .situacao, .volume.inteira .trocar { color: #3b3200; }
   .volume.inteira .selo { border-color: #8f7d00; color: #111; }
@@ -99,11 +120,11 @@
 function listarVolumes(paradas) {
   const lista = [];
   paradas.forEach(([parada, filial, orcamento, loja, itens]) => {
-    itens.forEach(([cd, destaque, codigo, descricao, quantidade, porUnidade, linhaBranca]) => {
+    itens.forEach(([cd, destaque, codigo, descricao, quantidade, porUnidade, grupo]) => {
       for (let unidade = 1; unidade <= quantidade; unidade++) {
         for (let volume = 1; volume <= Math.max(porUnidade, 1); volume++) {
           lista.push({ indice: lista.length, parada, filial, orcamento, loja, cd, destaque, codigo, descricao,
-                       unidade, unidades: quantidade, volume, volumes: porUnidade, lb: linhaBranca });
+                       unidade, unidades: quantidade, volume, volumes: porUnidade, grupo });
         }
       }
     });
@@ -113,7 +134,9 @@ function listarVolumes(paradas) {
 // fim de listarVolumes
 
 const PAPEIS = { S: "Separação", C: "Carregamento" };
-const PARTES = { LB: "Linha branca", MO: "Móveis e demais" };
+const PARTES = { LB: "Linha branca", EP: "Eletroportáteis", MO: "Móveis e demais" };
+// Número da parte de cada volume, como vem no link.
+const GRUPOS = { LB: 1, EP: 2, MO: 0 };
 const app = document.getElementById("app");
 const topo = document.getElementById("topo");
 const rodape = document.getElementById("rodape");
@@ -254,10 +277,10 @@ function telaEntrada() {
     app.append(el("div", "rotulo", "O que você vai fazer"),
       opcoes("pa", [["S", "Separação", "pode ter mais de uma pessoa"], ["C", "Carregamento", "uma pessoa"]]));
     if (escolha.pa === "S") {
-      const linha = volumes.filter((v) => v.lb).length;
-      app.append(el("div", "rotulo", "Qual parte"),
-        opcoes("pt", [["LB", PARTES.LB, quantos(linha, "volume", "volumes"), !linha],
-                      ["MO", PARTES.MO, quantos(volumes.length - linha, "volume", "volumes"), linha === volumes.length]]));
+      app.append(el("div", "rotulo", "Qual parte"), opcoes("pt", Object.keys(PARTES).map((parte) => {
+        const n = volumes.filter((v) => v.grupo === GRUPOS[parte]).length;
+        return [parte, PARTES[parte], quantos(n, "volume", "volumes"), !n];
+      })));
     }
     const nome = el("input", "campo");
     nome.placeholder = "Digite seu nome";
@@ -276,7 +299,7 @@ function telaEntrada() {
   desenhar();
 }
 
-const visiveis = () => sessao.pa === "C" ? volumes : volumes.filter((v) => (sessao.pt === "LB") === !!v.lb);
+const visiveis = () => sessao.pa === "C" ? volumes : volumes.filter((v) => v.grupo === GRUPOS[sessao.pt]);
 const faltaTexto = () => sessao.pa === "C" ? "não carregado" : "não encontrado";
 
 function atualizarTopo() {
@@ -308,16 +331,40 @@ function redesenhar(v, cartao) {
   atualizarTopo();
 }
 
+const CORES_DA_ORIGEM = { "ESTOQUE": "estoque", "RESERVA": "reserva", "COLETAR NA LOJA": "coletar" };
+
+function selosDoCd(v) {
+  const lista = [el("span", "selo" + (v.destaque & 1 ? " amarelo" : ""), "CD " + String(v.cd).padStart(2, "0"))];
+  const origem = (rota.o || {})[v.cd];
+  if (origem) lista.push(el("span", "origem " + CORES_DA_ORIGEM[origem], origem));
+  if (v.destaque & 2) lista.push(el("span", "selo amarelo", "Orç. " + v.orcamento));
+  return lista;
+}
+
+// Moldura das caixas de uma unidade do produto: nome, CD e orçamento aparecem aqui, uma vez só.
+function conjuntoDoProduto(v) {
+  const bloco = el("div", "conjunto" + (v.destaque & 4 ? " inteira" : ""));
+  const faixa = el("div", "faixa-conjunto",
+    `1 produto em ${v.volumes} caixas${v.unidades > 1 ? ` · unidade ${v.unidade} de ${v.unidades}` : ""}`);
+  faixa.append(el("small", "", "É a mesma mercadoria: pegue uma caixa de cada volume."));
+  const selos = el("div", "selos");
+  selos.append(...selosDoCd(v));
+  bloco.append(faixa, el("div", "nome", v.descricao), selos);
+  return bloco;
+}
+
 function cartaoDoVolume(v) {
   const marca = sessao.m[v.indice];
   const cartao = el("div", "volume" + (v.destaque & 4 ? " inteira" : "") +
     (marca ? (marca[0] === "C" ? " conferido" : " faltou") : ""));
   const selos = el("div", "selos");
-  selos.append(el("span", "selo" + (v.destaque & 1 ? " amarelo" : ""), "CD " + String(v.cd).padStart(2, "0")));
-  if (v.destaque & 2) selos.append(el("span", "selo amarelo", "Orç. " + v.orcamento));
-  selos.append(v.volumes ? el("span", "selo", `Vol ${v.volume}/${v.volumes}`) : el("span", "", "volumes não cadastrados"));
-  if (v.unidades > 1) selos.append(el("span", "selo", `unid. ${v.unidade}/${v.unidades}`));
-  cartao.append(el("div", "nome", v.descricao), selos);
+  const junto = v.volumes > 1;
+  if (!junto) selos.append(...selosDoCd(v));
+  selos.append(v.volumes ? el("span", "selo" + (v.volumes > 1 ? " varios" : ""), `Vol ${v.volume}/${v.volumes}`)
+    : el("span", "", "volumes não cadastrados"));
+  if (!junto && v.unidades > 1) selos.append(el("span", "selo", `unid. ${v.unidade}/${v.unidades}`));
+  if (!junto) cartao.append(el("div", "nome", v.descricao));
+  cartao.append(selos);
   if (marca) {
     const quando = hora(sessao.i + marca[1]);
     cartao.append(el("div", "situacao", marca[0] === "C"
@@ -353,11 +400,17 @@ function telaLista() {
     const todas = paradas.slice(0, -1).join(", ") + " e " + paradas[paradas.length - 1];
     app.append(el("div", "aviso", `Atenção: ${descricao} em ${paradas.length} paradas (${todas}). Confirme a parada nessas caixas.`));
   });
-  let grupo = "";
+  let grupo = "", produto = "", conjunto = null;
   lista.forEach((v) => {
     const titulo = `Parada ${v.parada} · Orç. ${v.orcamento} · ${v.loja}`;
     if (titulo !== grupo) app.append(el("div", "grupo", (grupo = titulo)));
-    app.append(cartaoDoVolume(v));
+    if (v.volumes < 2) return app.append(cartaoDoVolume(v));
+    const chave = [titulo, v.cd, v.codigo, v.descricao, v.unidade].join("|");
+    if (chave !== produto) {
+      produto = chave;
+      app.append((conjunto = conjuntoDoProduto(v)));
+    }
+    conjunto.append(cartaoDoVolume(v));
   });
   rodape.className = "rodape";
   rodape.innerHTML = "";
