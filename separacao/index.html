@@ -106,8 +106,9 @@
   .rodape .btn { display: block; max-width: 620px; margin: 0 auto; }
   .erro { background: var(--card); border: 1px solid var(--laranja); border-radius: 16px; padding: 20px; margin-top: 20px; }
   textarea.campo { min-height: 100px; resize: vertical; margin: 12px 0; font-size: .86rem; }
-  .rodape .btn + .btn { margin-top: 8px; }
-  main.duplo { padding-bottom: 170px; }
+  .btn.ler { margin-top: 12px; }
+  .btn.ler + .acoes { margin-top: 10px; }
+  .painel .pergunta { margin: 0 0 10px; }
   .camera { position: fixed; inset: 0; z-index: 20; background: #000; display: flex; flex-direction: column; }
   .camera video { flex: 1; width: 100%; min-height: 0; object-fit: cover; }
   .painel { background: var(--topo); border-top: 3px solid var(--amarelo); max-height: 55vh; overflow-y: auto;
@@ -341,7 +342,6 @@ function telaEntrada() {
   const desenhar = () => {
     cabecalho("Orbiway · CD4", "Separação e carregamento", `Rota ${rota.r} · entrega ${dataCurta(rota.d)}`);
     app.innerHTML = "";
-    app.className = "";
     rodape.className = "rodape";
     rodape.innerHTML = "";
     const comecar = botao("btn amarelo", "Começar", () => {
@@ -476,6 +476,9 @@ function cartaoDoVolume(v) {
     return cartao;
   }
   const acoes = el("div", "acoes");
+  if (confirmando !== v.indice && podeLer(v)) {
+    cartao.append(botao("btn amarelo ler", "Ler código de barras", () => abrirCamera(v, cartao)));
+  }
   if (confirmando === v.indice) {
     acoes.append(botao("btn verde", `Sim, parada ${v.parada}`, () => marcar(v, "C", true, cartao)),
       botao("btn", "Voltar", () => redesenhar(v, cartao)));
@@ -516,17 +519,16 @@ function telaLista() {
   });
   rodape.className = "rodape";
   rodape.innerHTML = "";
-  const comCamera = temCodigos() && !!navigator.mediaDevices;
-  app.className = comCamera ? "duplo" : "";
-  if (comCamera) rodape.append(botao("btn amarelo", "Ler código de barras", abrirCamera));
-  rodape.append(botao(comCamera ? "btn" : "btn amarelo", "Ver resumo e enviar", telaEnvio));
+  rodape.append(botao("btn amarelo", "Ver resumo e enviar", telaEnvio));
   window.scrollTo(0, 0);
 }
 
 const nomeDaCaixa = (v) => `${v.descricao}${v.volumes > 1 ? ` · vol ${v.volume}/${v.volumes}` : ""}`;
 
-async function abrirCamera() {
-  const rolagem = window.scrollY;
+const podeLer = (v) => !!(rota.b || {})[v.codigo] && !!navigator.mediaDevices;
+
+// Câmera de uma caixa só: marca quando o código lido é o dela, e fecha. Outra caixa é avisada e nada é marcado.
+async function abrirCamera(v, cartao) {
   const quadro = el("div", "camera");
   const video = el("video");
   video.muted = true;
@@ -534,106 +536,81 @@ async function abrirCamera() {
   const painel = el("div", "painel");
   const retorno = el("div", "retorno");
   const escolha = el("div");
-  let fluxo = null, perguntando = false, ultimaCaixa = 0;
-  const dizer = (classe, texto) => { retorno.className = "retorno " + classe; retorno.textContent = texto; };
-  const fechar = () => {
-    if (fluxo) fluxo.getTracks().forEach((t) => t.stop());
-    quadro.remove();
-    telaLista();
-    window.scrollTo(0, rolagem);
-  };
-  painel.append(retorno, escolha, botao("btn", "Fechar a câmera", fechar));
+  let fluxo = null, parada = false, ultimaCaixa = 0;
+  const dizer = (classe, mensagem) => { retorno.className = "retorno " + classe; retorno.textContent = mensagem; };
+  const desligar = () => { if (fluxo) fluxo.getTracks().forEach((t) => t.stop()); };
+  const fechar = () => { desligar(); quadro.remove(); };
+  painel.append(el("div", "pergunta", `Parada ${v.parada} · ${nomeDaCaixa(v)}`), retorno, escolha,
+    botao("btn", "Fechar a câmera", fechar));
   quadro.append(video, painel);
   document.body.append(quadro);
   dizer("", "Abrindo a câmera...");
 
-  const conferir = (v, confirmada) => {
+  const marcarLida = (confirmada) => {
+    parada = true;
     registrar(v, "C", confirmada, true);
-    ultimaCaixa = agora();
-    const faltam = visiveis().filter((x) => (sessao.m[x.indice] || [])[0] !== "C").length;
-    dizer("certo", `✓ Parada ${v.parada} · ${nomeDaCaixa(v)}. ${faltam ? `Faltam ${quantos(faltam, "volume", "volumes")}.` : "Não falta nenhum."}`);
+    desligar();
+    redesenhar(v, cartao);
+    escolha.innerHTML = "";
+    dizer("certo", "✓ Caixa certa, conferida.");
     if (navigator.vibrate) navigator.vibrate(120);
+    setTimeout(() => quadro.remove(), 900);
   };
 
-  const tratar = (bruto) => {
-    const r = acharCaixas(volumes, rota.b, bruto);
-    // Etiqueta com dois códigos: depois de um acerto, o outro código não apaga a mensagem.
-    if (r.tipo !== "caixa" && agora() - ultimaCaixa < 3) return;
-    if (r.tipo === "caixa") ultimaCaixa = agora();
-    if (r.tipo === "desconhecido") {
-      return dizer("errado", "Esse código não é de nenhuma caixa desta rota. Se a etiqueta tiver outro código, leia o outro; ou feche e confira na tela.");
+  const mesmaCaixa = (x) => x.codigo === v.codigo && (v.volumes <= 1 || x.volume === v.volume);
+  // 2: é esta caixa; 1: é outra caixa da rota; 0: o código não diz a caixa.
+  const peso = (r) => r.tipo !== "caixa" ? 0 : r.caixas.some(mesmaCaixa) ? 2 : 1;
+
+  const tratar = (r) => {
+    if (r.tipo === "caixa") {
+      ultimaCaixa = agora();
+      if (!r.caixas.length) return dizer("errado", "Esse volume não está nesta rota. Confira a caixa.");
+      if (!r.caixas.some(mesmaCaixa)) {
+        return dizer("errado", `Não é esta caixa. Você leu: ${nomeDaCaixa(r.caixas[0])}.`);
+      }
+      if (!repetidos.has(v.descricao)) return marcarLida(false);
+      parada = true;
+      dizer("atencao", `Este produto vai em mais de uma parada. Esta caixa é da parada ${v.parada}?`);
+      escolha.append(botao("btn verde", `Sim, parada ${v.parada}`, () => marcarLida(true)),
+        botao("btn", "Não é", fechar));
+      return;
     }
-    if (r.tipo === "produto") {
-      return dizer("atencao", "Esse código é do produto e não mostra o volume. Leia o outro código da etiqueta, ou feche e confira na tela.");
+    // Etiqueta com dois códigos: o do produto não apaga o aviso da caixa lida há pouco.
+    if (agora() - ultimaCaixa < 3) return;
+    if (r.tipo === "produto" && r.caixas.some((x) => x.codigo === v.codigo)) {
+      return dizer("atencao", "Esse código é do produto e não mostra o volume. Leia o outro código da etiqueta, ou feche e use Conferir.");
     }
-    if (!r.caixas.length) return dizer("errado", "Esse volume não está nesta rota. Confira a caixa.");
-    const minhas = r.caixas.filter((v) => visiveis().includes(v));
-    if (!minhas.length) {
-      const outra = Object.keys(GRUPOS).find((parte) => GRUPOS[parte] === r.caixas[0].grupo);
-      return dizer("atencao", `Essa caixa é da parte ${PARTES[outra]}.`);
-    }
-    const pendentes = minhas.filter((v) => (sessao.m[v.indice] || [])[0] !== "C");
-    if (!pendentes.length) {
-      return dizer("atencao", `Já conferida: ${nomeDaCaixa(minhas[0])}. Se é outra caixa, falta conferir o volume certo.`);
-    }
-    const variasParadas = repetidos.has(pendentes[0].descricao);
-    // Segunda unidade do mesmo volume: com luz ruim a leitura falha e volta na mesma caixa, então pede um toque.
-    const outraUnidade = minhas.some((v) => v.volume === pendentes[0].volume && (sessao.m[v.indice] || [])[0] === "C");
-    if (!variasParadas && !outraUnidade) return conferir(pendentes[0], false);
-    perguntando = true;
-    dizer("atencao", variasParadas
-      ? `${nomeDaCaixa(pendentes[0])}: este produto vai em mais de uma parada. De qual parada é esta caixa?`
-      : `${nomeDaCaixa(pendentes[0])}: já tem uma unidade conferida. É outra caixa?`);
-    const responder = (v) => {
-      perguntando = false;
-      escolha.innerHTML = "";
-      if (v) conferir(v, variasParadas); else dizer("", "Nada marcado. Aponte para o código da próxima caixa.");
-    };
-    if (variasParadas) {
-      [...new Set(pendentes.map((v) => v.parada))].forEach((parada) =>
-        escolha.append(botao("btn verde", `Parada ${parada}`, () => responder(pendentes.find((v) => v.parada === parada)))));
-    } else {
-      escolha.append(botao("btn verde", "Marcar outra unidade", () => responder(pendentes[0])));
-    }
-    escolha.append(botao("btn", "Cancelar", () => responder(null)));
+    if (r.tipo === "produto") return dizer("errado", `Não é este produto. Você leu: ${r.caixas[0] ? r.caixas[0].descricao : "outro produto"}.`);
+    return dizer("errado", "Esse código não é de nenhuma caixa desta rota. Se a etiqueta tiver outro código, leia o outro; ou feche e use Conferir.");
   };
 
   try {
     fluxo = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
     // Fechada enquanto o celular pedia a permissão.
-    if (!quadro.isConnected) return fluxo.getTracks().forEach((t) => t.stop());
+    if (!quadro.isConnected) return desligar();
     video.srcObject = fluxo;
     await video.play();
   } catch (e) {
-    return dizer("errado", "A câmera não abriu. Permita o uso da câmera ou abra o link no Chrome ou no Safari. Dá para conferir na tela normalmente.");
+    return dizer("errado", "A câmera não abriu. Permita o uso da câmera ou abra o link no Chrome ou no Safari. Feche e use Conferir.");
   }
   dizer("", "Preparando o leitor...");
   let leitor;
   try {
     leitor = await prepararLeitor();
   } catch (e) {
-    fluxo.getTracks().forEach((t) => t.stop());
-    return dizer("errado", "O leitor não carregou: precisa de internet na primeira vez. Feche e confira na tela normalmente.");
+    desligar();
+    return dizer("errado", "O leitor não carregou: precisa de internet na primeira vez. Feche e use Conferir.");
   }
-  dizer("", "Aponte para o código de barras da caixa.");
-  // Só vale de novo o código que saiu da imagem: câmera parada na mesma caixa não marca duas unidades.
-  const vistos = new Map();
-  while (quadro.isConnected) {
+  dizer("", "Aponte para o código de barras desta caixa.");
+  while (quadro.isConnected && !parada) {
     try {
       const achados = video.readyState >= 2 ? await leitor.detect(video) : [];
-      // Primeiro os que dizem a caixa, para o código do produto da mesma etiqueta não falar por cima.
-      const ordem = achados.map((c) => c.rawValue)
-        .sort((a, b) => (acharCaixas(volumes, rota.b, b).tipo === "caixa") - (acharCaixas(volumes, rota.b, a).tipo === "caixa"));
-      ordem.forEach((bruto) => {
-        const antes = vistos.get(bruto);
-        if (perguntando || !quadro.isConnected) return;
-        vistos.set(bruto, agora());
-        if (antes === undefined || agora() - antes > 2.5) tratar(bruto);
-      });
-      ordem.forEach((bruto) => vistos.has(bruto) && vistos.set(bruto, agora()));
+      // Numa imagem com vários códigos vale o que mais se aproxima desta caixa.
+      const lidos = achados.map((c) => acharCaixas(volumes, rota.b, c.rawValue)).sort((a, b) => peso(b) - peso(a));
+      if (lidos.length && quadro.isConnected && !parada) tratar(lidos[0]);
     } catch (e) {
-      dizer("errado", "O leitor falhou. Feche e confira na tela normalmente.");
+      dizer("errado", "O leitor falhou. Feche e use Conferir.");
     }
     await new Promise((pronto) => setTimeout(pronto, 150));
   }
@@ -672,7 +649,6 @@ async function telaEnvio() {
   cabecalho(`${PAPEIS[sessao.pa]} · ${sessao.n}`, `Rota ${rota.r} · ${r.faltando.length ? "resumo" : "concluída"}`,
     sessao.pt ? PARTES[sessao.pt] : "");
   app.innerHTML = "";
-  app.className = "";
   const verbo = sessao.pa === "C" ? "carregados" : "separados";
   const geral = el("div", "caixa");
   geral.append(`${PAPEIS[sessao.pa]}: `, el("b", "", sessao.n), el("br"),
