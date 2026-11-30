@@ -118,6 +118,11 @@
   .retorno.certo { border-color: var(--verde); color: var(--verde); font-weight: 700; }
   .retorno.errado { border-color: #FF5C4D; color: #FF8A80; }
   .retorno.atencao { border-color: var(--laranja); color: #F7C7A0; }
+  .outros { color: var(--verde); font-weight: 700; margin-top: 10px; line-height: 1.45; white-space: pre-line; }
+  .outros:empty { display: none; }
+  .volume.por-outro { border-color: var(--verde); }
+  .estado-rt { color: var(--laranja); font-weight: 700; margin-top: 8px; line-height: 1.4; }
+  .estado-rt:empty { display: none; }
 </style>
 </head>
 <body>
@@ -182,6 +187,67 @@ function acharCaixas(volumes, codigos, bruto) {
   return { tipo: "caixa", caixas: caixas.filter((v) => v.volume === volume) };
 }
 // fim de acharCaixas
+
+// O nome de cada caixa na nuvem, na ordem do listarVolumes: só a posição na rota (mesma regra do Orbiway).
+function idsDosVolumes(paradas) {
+  const ids = [];
+  let item = 0;
+  paradas.forEach(([, , , , itens]) => {
+    itens.forEach(([, , , , quantidade, porUnidade]) => {
+      const numero = String(++item).padStart(2, "0");
+      const total = Math.max(porUnidade, 1);
+      for (let unidade = 1; unidade <= quantidade; unidade++) {
+        for (let volume = 1; volume <= total; volume++) {
+          ids.push(`${numero}${quantidade > 1 ? "." + unidade : ""}-${volume}/${total}`);
+        }
+      }
+    });
+  });
+  return ids;
+}
+// fim de idsDosVolumes
+
+const AVISOS_DA_NUVEM = {
+  link_inexistente: "Este link não existe mais no tempo real. Envie o resultado pelo WhatsApp.",
+  link_expirado: "Este link venceu: o tempo real parou. Envie o resultado pelo WhatsApp.",
+  dados_invalidos: "O tempo real recusou uma conferência. Ela vai no resultado pelo WhatsApp.",
+  limite_atingido: "O tempo real deste link está cheio. Envie o resultado pelo WhatsApp.",
+};
+
+// O que fazer com o envio que está na frente da fila: sai (com ou sem aviso) ou espera a internet.
+// status 0 é falta de rede.
+function respostaDaNuvem(status, texto, situacao) {
+  if (status === 0 || status === 408 || status === 429 || status >= 500) return { sai: false, aviso: "" };
+  let resposta = "";
+  try { resposta = JSON.parse(texto); } catch (e) { /* página de erro no lugar da resposta */ }
+  if (status === 200 && resposta === "ok") return { sai: true, aviso: "" };
+  // Rede de depósito ou de hotel que devolve a própria página: não é resposta do tempo real.
+  if (status === 200 && !AVISOS_DA_NUVEM[resposta]) return { sai: false, aviso: "" };
+  // Desfazer recusado não preocupa ninguém: o resultado pelo WhatsApp já sai sem a marca.
+  if (situacao === "desfeito" && resposta === "dados_invalidos") return { sai: true, aviso: "" };
+  return { sai: true, aviso: AVISOS_DA_NUVEM[resposta] || "O tempo real recusou o envio. Mande o resultado pelo WhatsApp." };
+}
+// fim de respostaDaNuvem
+
+// {caixa: o que outras pessoas conferiram}. Para cada pessoa e função vale a marca mais nova; "desfeito" apaga.
+function conferidoPorOutros(linhas, meuPapel, meuNome) {
+  const igual = (nome) => String(nome).trim().replace(/\s+/g, " ").toLowerCase();
+  const ultimas = new Map();
+  linhas.forEach((l) => {
+    const chave = [l.volume_id, l.papel, igual(l.pessoa)].join("|");
+    const antes = ultimas.get(chave);
+    if (!antes || Date.parse(l.conferido_em) >= Date.parse(antes.conferido_em)) ultimas.set(chave, l);
+  });
+  const porCaixa = {};
+  ultimas.forEach((l) => {
+    if (l.situacao !== "ok" || (l.papel === meuPapel && igual(l.pessoa) === igual(meuNome))) return;
+    // Quem separa só precisa saber da separação; quem carrega, das duas.
+    if (meuPapel === "separacao" && l.papel !== "separacao") return;
+    (porCaixa[l.volume_id] = porCaixa[l.volume_id] || []).push(l);
+  });
+  return porCaixa;
+}
+// fim de conferidoPorOutros
 
 // Leitor de código de barras para os celulares sem leitor próprio no navegador (iPhone). Versão fixa e conferida.
 const BIBLIOTECA = "https://cdn.jsdelivr.net/npm/barcode-detector@3.0.8/dist/iife/ponyfill.js";
@@ -325,6 +391,7 @@ function iniciar(dados, codigo) {
   volumes.forEach((v) => paradas.set(v.descricao, (paradas.get(v.descricao) || new Set()).add(v.parada)));
   repetidos = new Map([...paradas].filter(([, s]) => s.size > 1).map(([d, s]) => [d, [...s].sort((a, b) => b - a)]));
   if (temCodigos() && navigator.mediaDevices) prepararLeitor().catch(() => {});
+  ligarTempoReal();
   const ultima = lembrar(`orbiway:sep:${rota.id}:ultima`);
   sessao = ultima ? lembrar(ultima) : null;
   // Mesmo com conferência em andamento passa pela entrada: no mesmo celular pode ser outra pessoa.
@@ -333,6 +400,129 @@ function iniciar(dados, codigo) {
 
 // Rota rural repete os números de Campina: vai com o nome.
 const nomeDaRota = () => (rota.z ? "ZR " + rota.r + (rota.zn ? " · " + rota.zn : "") : "Rota " + rota.r);
+
+// ---------------------------------------------------------------------------
+// Tempo real: só existe quando o link traz o endereço do projeto. Sem isso (ou sem internet), a página segue igual.
+// ---------------------------------------------------------------------------
+const PAPEL_NA_NUVEM = { S: "separacao", C: "carregamento" };
+const PARTE_NA_NUVEM = { LB: "linha_branca", EP: "moveis_demais", MO: "moveis_demais", "": "todos" };
+let ids = [], linhasDaNuvem = [], avisoDaNuvem = "", enviando = false, relogio = null;
+let fila = lembrar("orbiway:fila") || [];
+
+// Só endereço do Supabase: um link forjado não leva os nomes para outro servidor.
+function tempoReal() {
+  const rt = rota && rota.rt;
+  return rt && /^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(rt.u) && rt.k && rt.l ? rt : null;
+}
+
+function aparelho() {
+  let id = lembrar("orbiway:aparelho");
+  if (!id) {
+    id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+    guardar("orbiway:aparelho", id);
+  }
+  return id;
+}
+
+async function chamarNuvem(endereco, chave, funcao, corpo) {
+  const cabecalhos = { apikey: chave, "Content-Type": "application/json" };
+  if (chave.startsWith("eyJ")) cabecalhos.Authorization = "Bearer " + chave;
+  const limite = new AbortController();
+  const cronometro = setTimeout(() => limite.abort(), 8000);
+  try {
+    const resposta = await fetch(`${endereco}/rest/v1/rpc/${funcao}`,
+      { method: "POST", headers: cabecalhos, body: JSON.stringify(corpo), signal: limite.signal });
+    return [resposta.status, await resposta.text()];
+  } catch (e) {
+    return [0, ""];
+  } finally {
+    clearTimeout(cronometro);
+  }
+}
+
+function enfileirar(v, situacao, segundos) {
+  const rt = tempoReal();
+  if (!rt) return;
+  // A hora é a mesma que vai no resultado pelo WhatsApp: é assim que o Orbiway sabe que é a mesma conferência.
+  const quando = new Date(Math.round((sessao.i + segundos) * 1000)).toISOString();
+  fila.push({ u: rt.u, k: rt.k, c: { p_link: rt.l, p_volume: ids[v.indice], p_papel: PAPEL_NA_NUVEM[sessao.pa],
+    p_parte: PARTE_NA_NUVEM[sessao.pt || ""], p_pessoa: sessao.n, p_aparelho: aparelho(), p_situacao: situacao,
+    p_tentativas: 0, p_conferido_em: quando } });
+  guardar("orbiway:fila", fila);
+  pintarEstado();
+  enviarFila();
+}
+
+// Um envio de cada vez e na ordem: o desfazer nunca passa na frente da marca.
+async function enviarFila() {
+  if (enviando || !fila.length || navigator.onLine === false) return;
+  enviando = true;
+  try {
+    while (fila.length) {
+      const item = fila[0];
+      const [status, texto] = await chamarNuvem(item.u, item.k, "registrar_conferencia", item.c);
+      const decisao = respostaDaNuvem(status, texto, item.c.p_situacao);
+      if (!decisao.sai) {
+        item.c.p_tentativas = Math.min(99, item.c.p_tentativas + 1);
+        guardar("orbiway:fila", fila);
+        break;
+      }
+      if (decisao.aviso) avisoDaNuvem = decisao.aviso;
+      fila.shift();
+      guardar("orbiway:fila", fila);
+    }
+  } finally {
+    enviando = false;
+    pintarEstado();
+  }
+}
+
+async function buscarAndamento() {
+  const rt = tempoReal();
+  if (!rt || !sessao || navigator.onLine === false || document.visibilityState === "hidden") return;
+  const [status, texto] = await chamarNuvem(rt.u, rt.k, "andamento_da_rota", { p_link: rt.l });
+  if (status !== 200) return;
+  try {
+    const linhas = JSON.parse(texto);
+    if (Array.isArray(linhas) && rota.rt === rt) linhasDaNuvem = linhas;
+  } catch (e) { return; }
+  pintarOutros();
+}
+
+// Só o texto de baixo de cada caixa muda: a confirmação e a câmera abertas não são tocadas.
+function pintarOutros() {
+  if (!tempoReal() || !sessao) return;
+  const porCaixa = conferidoPorOutros(linhasDaNuvem, PAPEL_NA_NUVEM[sessao.pa], sessao.n);
+  document.querySelectorAll(".volume[data-caixa]").forEach((cartao) => {
+    const achados = porCaixa[ids[cartao.dataset.caixa]] || [];
+    cartao.querySelector(".outros").textContent = achados.map((l) => {
+      const verbo = l.papel === "carregamento" ? "carregado" : sessao.pa === "C" ? "separado" : "conferido";
+      return `✓ ${verbo} por ${l.pessoa} · ${hora(Date.parse(l.conferido_em) / 1000)}`;
+    }).join("\n");
+    cartao.classList.toggle("por-outro", achados.length > 0 && !sessao.m[cartao.dataset.caixa]);
+  });
+}
+
+function pintarEstado() {
+  const lugar = document.getElementById("estado-rt");
+  if (!lugar) return;
+  const espera = fila.length ? `${fila.length} aguardando envio` : "";
+  lugar.textContent = [espera, avisoDaNuvem].filter(Boolean).join(" · ");
+}
+
+function ligarTempoReal() {
+  clearInterval(relogio);
+  linhasDaNuvem = [];
+  avisoDaNuvem = "";
+  ids = idsDosVolumes(rota.p);
+  const rt = tempoReal();
+  // O que sobrou na fila de outra rota é enviado mesmo que este link não tenha tempo real.
+  enviarFila();
+  const segundos = rt ? Math.max(3, Number(rt.s) || 5) : 30;
+  relogio = setInterval(() => { enviarFila(); buscarAndamento(); }, segundos * 1000);
+}
+
+window.addEventListener("online", () => { enviarFila(); buscarAndamento(); });
 
 function cabecalho(marca, titulo, sub) {
   topo.innerHTML = "";
@@ -357,7 +547,8 @@ function telaEntrada() {
       telaLista();
     });
     const liberar = () => {
-      comecar.disabled = !(escolha.n.trim() && escolha.pa && (escolha.pa === "C" || escolha.pt));
+      // O tempo real pede nome com 2 letras ou mais.
+      comecar.disabled = !(escolha.n.trim().length >= (tempoReal() ? 2 : 1) && escolha.pa && (escolha.pa === "C" || escolha.pt));
       const salva = !comecar.disabled && lembrar(chaveSessao({ pa: escolha.pa, pt: escolha.pa === "S" ? escolha.pt : "",
         n: escolha.n.trim().replace(/\s+/g, " ") }));
       comecar.textContent = salva ? "Continuar de onde parou" : "Começar";
@@ -414,7 +605,14 @@ function atualizarTopo() {
   const cheio = el("i");
   cheio.style.width = (lista.length ? (100 * feitos) / lista.length : 0) + "%";
   barra.append(cheio);
-  topo.append(contagem, barra, botao("trocar", "Trocar de função ou de nome", telaEntrada));
+  topo.append(contagem, barra, botao("trocar", "Trocar de função ou de nome", telaEntrada), lugarDoEstado());
+  pintarEstado();
+}
+
+function lugarDoEstado() {
+  const lugar = el("div", "estado-rt");
+  lugar.id = "estado-rt";
+  return lugar;
 }
 
 function registrar(v, situacao, confirmada, porCodigo) {
@@ -422,6 +620,7 @@ function registrar(v, situacao, confirmada, porCodigo) {
   // O quinto campo só existe na leitura pelo código; sem ele, a marca foi feita na tela.
   sessao.m[v.indice] = porCodigo ? [...marca, 1] : marca;
   salvar();
+  enfileirar(v, situacao === "C" ? "ok" : sessao.pa === "C" ? "nao_carregado" : "nao_encontrado", marca[1]);
 }
 
 function marcar(v, situacao, confirmada, cartao) {
@@ -475,8 +674,12 @@ function cartaoDoVolume(v) {
     cartao.append(el("div", "situacao", marca[0] === "C"
       ? `✓ conferido · ${sessao.n} · ${quando}${marca[2] ? ` · parada ${v.parada} confirmada` : ""}${marca[3] ? " · pelo código de barras" : ""}`
       : `Marcado como ${faltaTexto()} · ${quando}`),
-      botao("trocar", "Desfazer", () => { delete sessao.m[v.indice]; redesenhar(v, cartao); }));
-    return cartao;
+      botao("trocar", "Desfazer", () => {
+        delete sessao.m[v.indice];
+        redesenhar(v, cartao);
+        enfileirar(v, "desfeito", Math.max(0, Math.round((agora() - sessao.i) * 10) / 10));
+      }));
+    return comOutros(cartao, v);
   }
   const acoes = el("div", "acoes");
   if (confirmando !== v.indice && podeLer(v)) {
@@ -486,7 +689,7 @@ function cartaoDoVolume(v) {
     acoes.append(botao("btn verde", `Sim, parada ${v.parada}`, () => marcar(v, "C", true, cartao)),
       botao("btn", "Voltar", () => redesenhar(v, cartao)));
     cartao.append(el("div", "pergunta", `Esta caixa é da parada ${v.parada}?`), acoes);
-    return cartao;
+    return comOutros(cartao, v);
   }
   acoes.append(botao("btn verde", "Conferir", () => {
     if (!repetidos.has(v.descricao)) return marcar(v, "C", false, cartao);
@@ -494,6 +697,14 @@ function cartaoDoVolume(v) {
     cartao.replaceWith(cartaoDoVolume(v));
   }), botao("btn nao", sessao.pa === "C" ? "Não carregado" : "Não encontrado", () => marcar(v, "N", false, cartao)));
   cartao.append(acoes);
+  return comOutros(cartao, v);
+}
+
+function comOutros(cartao, v) {
+  cartao.dataset.caixa = v.indice;
+  cartao.append(el("div", "outros"));
+  // O cartão ainda vai para a tela: o texto entra no próximo passo.
+  if (tempoReal()) setTimeout(pintarOutros, 0);
   return cartao;
 }
 
@@ -524,6 +735,7 @@ function telaLista() {
   rodape.innerHTML = "";
   rodape.append(botao("btn amarelo", "Ver resumo e enviar", telaEnvio));
   window.scrollTo(0, 0);
+  buscarAndamento();
 }
 
 const nomeDaCaixa = (v) => `${v.descricao}${v.volumes > 1 ? ` · vol ${v.volume}/${v.volumes}` : ""}`;
@@ -637,7 +849,8 @@ function resumo() {
 
 async function montarMensagem(r) {
   const pacote = { v: 1, id: rota.id, r: rota.r, z: rota.z, zn: rota.zn, d: rota.d, g: rota.g || 0, pa: sessao.pa, pt: sessao.pt, n: sessao.n,
-                   i: sessao.i, f: sessao.i + r.duracao, e: Math.floor(agora()), min: rota.min, p: rota.p, m: r.marcas };
+                   i: sessao.i, f: sessao.i + r.duracao, e: Math.floor(agora()), min: rota.min, p: rota.p, m: r.marcas,
+                   ap: tempoReal() ? aparelho() : undefined };
   const bytes = new TextEncoder().encode(JSON.stringify(pacote));
   const codigo = "ORS1." + bytesParaB64url(await passarPorStream(bytes, new CompressionStream("deflate")));
   const verbo = sessao.pa === "C" ? "carregados" : "separados";
@@ -657,10 +870,15 @@ async function telaEnvio() {
   geral.append(`${PAPEIS[sessao.pa]}: `, el("b", "", sessao.n), el("br"),
     `${r.feitos} de ${quantos(r.lista.length, "volume", "volumes")} ${verbo}`, el("br"),
     r.marcas.length ? `Início ${hora(sessao.i)} · fim ${hora(sessao.i + r.duracao)}` : `Início ${hora(sessao.i)}`);
-  app.append(geral);
+  app.append(geral, lugarDoEstado());
+  pintarEstado();
+  const porCaixa = tempoReal() ? conferidoPorOutros(linhasDaNuvem, PAPEL_NA_NUVEM[sessao.pa], sessao.n) : {};
   r.faltando.forEach((v) => {
     const caixa = v.volumes ? ` vol ${v.volume}/${v.volumes}` : "";
-    const estado = sessao.m[v.indice] ? `marcado como ${faltaTexto()}` : "sem marcação";
+    // Caixa que outra pessoa já conferiu não é a mesma coisa que caixa esquecida.
+    const outros = (porCaixa[ids[v.indice]] || []).filter((l) => l.papel === PAPEL_NA_NUVEM[sessao.pa]).map((l) => l.pessoa);
+    const estado = sessao.m[v.indice] ? `marcado como ${faltaTexto()}`
+      : outros.length ? `conferido por ${outros.join(", ")}` : "sem marcação";
     app.append(el("div", "aviso", `Parada ${v.parada} · ${v.descricao}${caixa}: ${estado}.`));
   });
   const tempo = [r.media === null ? "Nenhum volume conferido" : `Tempo médio: ${r.media} s por volume`,
