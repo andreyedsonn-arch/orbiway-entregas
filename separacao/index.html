@@ -331,6 +331,9 @@ function iniciar(dados, codigo) {
   telaEntrada();
 }
 
+// Rota rural repete os números de Campina: vai com o nome.
+const nomeDaRota = () => (rota.z ? "ZR " + rota.r + (rota.zn ? " · " + rota.zn : "") : "Rota " + rota.r);
+
 function cabecalho(marca, titulo, sub) {
   topo.innerHTML = "";
   topo.append(el("div", "marca", marca), el("h1", "", titulo));
@@ -340,7 +343,7 @@ function cabecalho(marca, titulo, sub) {
 function telaEntrada() {
   const escolha = { pa: sessao ? sessao.pa : "", pt: sessao ? sessao.pt : "", n: sessao ? sessao.n : lembrar("orbiway:nome") || "" };
   const desenhar = () => {
-    cabecalho("Orbiway · CD4", "Separação e carregamento", `Rota ${rota.r} · entrega ${dataCurta(rota.d)}`);
+    cabecalho("Orbiway · CD4", "Separação e carregamento", `${nomeDaRota()} · entrega ${dataCurta(rota.d)}`);
     app.innerHTML = "";
     rodape.className = "rodape";
     rodape.innerHTML = "";
@@ -402,7 +405,7 @@ function atualizarTopo() {
   const marcas = lista.map((v) => sessao.m[v.indice]).filter(Boolean);
   const feitos = marcas.filter((m) => m[0] === "C").length;
   const faltando = marcas.length - feitos;
-  cabecalho(`${PAPEIS[sessao.pa]}${sessao.pt ? " · " + PARTES[sessao.pt] : ""} · ${sessao.n}`, `Rota ${rota.r}`,
+  cabecalho(`${PAPEIS[sessao.pa]}${sessao.pt ? " · " + PARTES[sessao.pt] : ""} · ${sessao.n}`, nomeDaRota(),
     sessao.pa === "C" && lista.length ? `Ordem: comece pela parada ${lista[0].parada} (fundo do caminhão)` : "");
   const contagem = el("div", "contagem");
   contagem.append(el("span", "", `${feitos} de ${quantos(lista.length, "volume", "volumes")}`),
@@ -633,12 +636,12 @@ function resumo() {
 }
 
 async function montarMensagem(r) {
-  const pacote = { v: 1, id: rota.id, r: rota.r, d: rota.d, g: rota.g || 0, pa: sessao.pa, pt: sessao.pt, n: sessao.n,
+  const pacote = { v: 1, id: rota.id, r: rota.r, z: rota.z, zn: rota.zn, d: rota.d, g: rota.g || 0, pa: sessao.pa, pt: sessao.pt, n: sessao.n,
                    i: sessao.i, f: sessao.i + r.duracao, e: Math.floor(agora()), min: rota.min, p: rota.p, m: r.marcas };
   const bytes = new TextEncoder().encode(JSON.stringify(pacote));
   const codigo = "ORS1." + bytesParaB64url(await passarPorStream(bytes, new CompressionStream("deflate")));
   const verbo = sessao.pa === "C" ? "carregados" : "separados";
-  return [`Orbiway: ${PAPEIS[sessao.pa].toLowerCase()}${sessao.pt ? ` (${PARTES[sessao.pt]})` : ""} da rota ${rota.r} (${dataCurta(rota.d)})`,
+  return [`Orbiway: ${PAPEIS[sessao.pa].toLowerCase()}${sessao.pt ? ` (${PARTES[sessao.pt]})` : ""} ${rota.z ? "da " + nomeDaRota() : "da rota " + rota.r} (${dataCurta(rota.d)})`,
           sessao.n, `${r.feitos} de ${quantos(r.lista.length, "volume", "volumes")} ${verbo}`, "", codigo].join("\n");
 }
 
@@ -646,7 +649,7 @@ async function telaEnvio() {
   const r = resumo();
   // Montada antes do toque: o iPhone só deixa copiar se a cópia acontecer na hora do toque.
   const mensagem = await montarMensagem(r);
-  cabecalho(`${PAPEIS[sessao.pa]} · ${sessao.n}`, `Rota ${rota.r} · ${r.faltando.length ? "resumo" : "concluída"}`,
+  cabecalho(`${PAPEIS[sessao.pa]} · ${sessao.n}`, `${nomeDaRota()} · ${r.faltando.length ? "resumo" : "concluída"}`,
     sessao.pt ? PARTES[sessao.pt] : "");
   app.innerHTML = "";
   const verbo = sessao.pa === "C" ? "carregados" : "separados";
