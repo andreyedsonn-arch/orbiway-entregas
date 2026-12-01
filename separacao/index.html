@@ -123,6 +123,9 @@
   .volume.por-outro { border-color: var(--verde); }
   .estado-rt { color: var(--laranja); font-weight: 700; margin-top: 8px; line-height: 1.4; }
   .estado-rt:empty { display: none; }
+  .contagem { flex-wrap: wrap; row-gap: 2px; }
+  .contagem .parte { color: #FFF; font-weight: 700; flex-basis: 100%; }
+  .contagem .falta { color: var(--laranja); }
 </style>
 </head>
 <body>
@@ -187,6 +190,18 @@ function acharCaixas(volumes, codigos, bruto) {
   return { tipo: "caixa", caixas: caixas.filter((v) => v.volume === volume) };
 }
 // fim de acharCaixas
+
+// Topo da lista: o que a própria pessoa já marcou contra o total da parte dela. Não encontrado não conta como feito.
+function textoDoTopo(papel, parte, total, feitos, naoMarcados) {
+  const nomes = { LB: "linha branca", EP: "eletroportáteis", MO: "móveis e demais" };
+  const falta = total - feitos;
+  const resto = falta ? `${falta === 1 ? "falta" : "faltam"} ${falta}` : "nada faltando";
+  const progresso = `${papel === "C" ? "Carregamento" : "Separação " + nomes[parte]} ${feitos}/${total} — ${resto}`;
+  const um = papel === "C" ? "não carregado" : "não encontrado";
+  const varios = papel === "C" ? "não carregados" : "não encontrados";
+  return [progresso, naoMarcados ? `${naoMarcados} ${naoMarcados === 1 ? um : varios}` : ""];
+}
+// fim de textoDoTopo
 
 // O nome de cada caixa na nuvem, na ordem do listarVolumes: só a posição na rota (mesma regra do Orbiway).
 function idsDosVolumes(paradas) {
@@ -599,8 +614,8 @@ function atualizarTopo() {
   cabecalho(`${PAPEIS[sessao.pa]}${sessao.pt ? " · " + PARTES[sessao.pt] : ""} · ${sessao.n}`, nomeDaRota(),
     sessao.pa === "C" && lista.length ? `Ordem: comece pela parada ${lista[0].parada} (fundo do caminhão)` : "");
   const contagem = el("div", "contagem");
-  contagem.append(el("span", "", `${feitos} de ${quantos(lista.length, "volume", "volumes")}`),
-    el("span", "", faltando ? `${faltando} faltando` : ""));
+  const [progresso, problema] = textoDoTopo(sessao.pa, sessao.pt, lista.length, feitos, faltando);
+  contagem.append(el("span", "parte", progresso), el("span", "falta", problema));
   const barra = el("div", "barra");
   const cheio = el("i");
   cheio.style.width = (lista.length ? (100 * feitos) / lista.length : 0) + "%";
