@@ -182,7 +182,26 @@ function acharCaixas(volumes, codigos, bruto) {
     }
     return null;
   };
-  let achado = procurar(lido) || (inteiro !== lido ? procurar(inteiro) : null);
+  // O mesmo EAN chega com ou sem zero na frente conforme a etiqueta (Code 128 com 14, UPC com 12).
+  const formas = [lido, inteiro];
+  [lido, inteiro].forEach((c) => {
+    if (/^0\d{13}$/.test(c)) formas.push(c.slice(1));
+    if (/^\d{12,13}$/.test(c)) formas.push("0" + c);
+  });
+  let achado = null;
+  for (const forma of new Set(formas)) {
+    achado = procurar(forma);
+    if (achado) break;
+  }
+  const treze = [...new Set(formas)].find((c) => /^\d{13}$/.test(c));
+  // EAN da caixa de um produto que só tem no cadastro o código de cada volume (EAN + volume + total): é do produto,
+  // mas não diz o volume.
+  if (!achado && treze) {
+    for (const [produto, porVolume] of Object.entries(codigos)) {
+      const volumes = Object.keys(porVolume).filter((v) => porVolume[v].some((c) => c.length === 17 && c.startsWith(treze)));
+      if (volumes.length) { achado = [produto, volumes.length > 1 ? volumes.map(Number) : [Number(volumes[0])]]; break; }
+    }
+  }
   const partes = lido.match(/^(\d{13})(\d{2})(\d{2})$/) || inteiro.match(/^(\d{13})(\d{2})(\d{2})$/);
   if (!achado && partes) {
     const doProduto = procurar(partes[1]);
@@ -848,7 +867,7 @@ async function abrirCamera(v, cartao) {
     }
     if (r.tipo === "produto") return dizer("errado", `Não é este produto. Você leu: ${r.caixas[0] ? r.caixas[0].descricao : "outro produto"}.`);
     guardarLeitura(v, normalizarCodigo(r.bruto), r.formato, vistos);
-    return dizer("errado", "Esse código não é de nenhuma caixa desta rota. Se a etiqueta tiver outro código, leia o outro; ou feche e use Conferir.");
+    return dizer("errado", "Esse código não é de nenhuma caixa desta rota. Etiqueta de série ou de transporte não serve: procure o código do produto (13 ou 17 números) e leia; ou feche e use Conferir.");
   };
 
   try {
