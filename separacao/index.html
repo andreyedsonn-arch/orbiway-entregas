@@ -126,6 +126,29 @@
   .contagem { flex-wrap: wrap; row-gap: 2px; }
   .contagem .parte { color: #FFF; font-weight: 700; flex-basis: 100%; }
   .contagem .falta { color: var(--laranja); }
+  .abas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
+  .aba { border: 1px solid var(--linha); border-radius: 12px; background: #0B0C10; color: var(--suave); padding: 6px 4px 7px;
+    cursor: pointer; font-family: var(--titulo); font-weight: 600; font-size: .78rem; letter-spacing: .05em; text-transform: uppercase;
+    line-height: 1.15; }
+  .aba b { display: block; font-size: 1.4rem; color: var(--texto); }
+  .aba-f b { color: var(--verde); }
+  .aba-n b { color: var(--laranja); }
+  .aba.aberta { background: var(--amarelo); border-color: var(--amarelo); color: #111; }
+  .aba.aberta b { color: #111; }
+  .volume { transition: opacity .2s ease, transform .2s ease; }
+  .volume.saindo { opacity: 0; transform: translateX(60px); }
+  .toast { position: fixed; left: 14px; right: 14px; bottom: calc(86px + env(safe-area-inset-bottom)); z-index: 15;
+    max-width: 592px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    background: #10301F; border: 2px solid var(--verde); border-radius: 14px; padding: 11px 14px; color: #CFF5DE;
+    font-size: .9rem; line-height: 1.35; }
+  .toast b { color: #fff; }
+  .toast.laranja { background: var(--laranja-fundo); border-color: var(--laranja); color: #F7C7A0; }
+  .toast.neutro { background: #1C1D23; border-color: var(--linha); color: var(--texto); }
+  .desfazer { background: none; border: 0; color: var(--amarelo); font-weight: 700; text-decoration: underline; cursor: pointer;
+    white-space: nowrap; padding: 6px 0; }
+  .vazia { color: var(--suave); text-align: center; }
+  .vazia.pronta { color: var(--verde); border-color: var(--verde); font-weight: 700; }
+  .vazia.pendente { color: #F7C7A0; border-color: var(--laranja); font-weight: 700; }
 </style>
 </head>
 <body>
@@ -613,6 +636,7 @@ function telaEntrada() {
       sessao = lembrar(chaveSessao(nova)) || { ...nova, i: Math.floor(agora()), m: {} };
       guardar("orbiway:nome", nome);
       salvar();
+      abaAberta = "a";
       telaLista();
     });
     const liberar = () => {
@@ -660,22 +684,61 @@ function telaEntrada() {
 const visiveis = () => sessao.pa === "C" ? volumes : volumes.filter((v) => v.grupo === GRUPOS[sessao.pt]);
 const faltaTexto = () => sessao.pa === "C" ? "não carregado" : "não encontrado";
 
+// a: falta fazer, na ordem da rota; f: feitos, o último no topo; n: não encontrados ou não carregados.
+function abasDaLista(lista, marcas) {
+  const abas = { a: [], f: [], n: [] };
+  lista.forEach((v) => {
+    const marca = marcas[v.indice];
+    abas[!marca ? "a" : marca[0] === "C" ? "f" : "n"].push(v);
+  });
+  const quando = (v) => marcas[v.indice][1];
+  abas.f.sort((x, y) => quando(y) - quando(x));
+  abas.n.sort((x, y) => quando(y) - quando(x));
+  return abas;
+}
+// fim de abasDaLista
+
+const NOMES_DAS_ABAS = {
+  S: { a: "A separar", f: "Separados", n: "Não achados" },
+  C: { a: "A carregar", f: "Carregados", n: "Não carregados" },
+};
+let abaAberta = "a";
+const abaDoVolume = (v) => { const m = sessao.m[v.indice]; return !m ? "a" : m[0] === "C" ? "f" : "n"; };
+
 function atualizarTopo() {
   const lista = visiveis();
-  const marcas = lista.map((v) => sessao.m[v.indice]).filter(Boolean);
-  const feitos = marcas.filter((m) => m[0] === "C").length;
-  const faltando = marcas.length - feitos;
+  const abas = abasDaLista(lista, sessao.m);
+  const feitos = abas.f.length;
   cabecalho(`${PAPEIS[sessao.pa]}${sessao.pt ? " · " + PARTES[sessao.pt] : ""} · ${sessao.n}`, nomeDaRota(),
-    sessao.pa === "C" && lista.length ? `Ordem: comece pela parada ${lista[0].parada} (fundo do caminhão)` : "");
+    sessao.pa === "C" && abas.a.length ? `Ordem: comece pela parada ${abas.a[0].parada} (fundo do caminhão)` : "");
   const contagem = el("div", "contagem");
-  const [progresso, problema] = textoDoTopo(sessao.pa, sessao.pt, lista.length, feitos, faltando);
+  const [progresso, problema] = textoDoTopo(sessao.pa, sessao.pt, lista.length, feitos, abas.n.length);
   contagem.append(el("span", "parte", progresso), el("span", "falta", problema));
   const barra = el("div", "barra");
   const cheio = el("i");
   cheio.style.width = (lista.length ? (100 * feitos) / lista.length : 0) + "%";
   barra.append(cheio);
-  topo.append(contagem, barra, botao("trocar", "Trocar de função ou de nome", telaEntrada), lugarDoEstado());
+  const linhaDasAbas = el("div", "abas");
+  ["a", "f", "n"].forEach((chave) => {
+    const aba = botao(`aba aba-${chave}${chave === abaAberta ? " aberta" : ""}`, "", () => {
+      if (chave === abaAberta) return;
+      abaAberta = chave;
+      telaLista();
+    });
+    aba.append(el("b", "", String(abas[chave].length)), el("span", "", NOMES_DAS_ABAS[sessao.pa][chave]));
+    linhaDasAbas.append(aba);
+  });
+  topo.append(contagem, barra, linhaDasAbas, botao("trocar", "Trocar de função ou de nome", telaEntrada), lugarDoEstado());
   pintarEstado();
+  pintarRodape(abas.a.length, abas.n.length);
+}
+
+function pintarRodape(pendentes, naoAchados) {
+  rodape.className = "rodape";
+  rodape.innerHTML = "";
+  const texto = pendentes ? `Ver resumo e enviar · ainda faltam ${pendentes}`
+    : naoAchados ? "Ver resumo e enviar" : "Tudo pronto · ver resumo e enviar";
+  rodape.append(botao("btn amarelo", texto, telaEnvio));
 }
 
 function lugarDoEstado() {
@@ -700,8 +763,64 @@ function marcar(v, situacao, confirmada, cartao) {
 function redesenhar(v, cartao) {
   confirmando = null;
   salvar();
-  cartao.replaceWith(cartaoDoVolume(v));
   atualizarTopo();
+  const destino = abaDoVolume(v);
+  if (destino === abaAberta) return cartao.replaceWith(cartaoDoVolume(v, cartao.dataset.solto === "1"));
+  tirarDaLista(cartao);
+  avisarMudanca(v, destino);
+}
+
+// Some da lista com uma animação curta; moldura e título de parada vazios saem junto.
+function tirarDaLista(cartao) {
+  cartao.classList.add("saindo");
+  setTimeout(() => {
+    const conjunto = cartao.parentElement && cartao.parentElement.classList.contains("conjunto") ? cartao.parentElement : null;
+    cartao.remove();
+    if (conjunto && !conjunto.querySelector(".volume")) conjunto.remove();
+    app.querySelectorAll(".grupo").forEach((titulo) => {
+      const proximo = titulo.nextElementSibling;
+      if (!proximo || proximo.classList.contains("grupo") || proximo.classList.contains("caixa")) titulo.remove();
+    });
+    if (!app.querySelector(".volume")) app.append(listaVazia());
+  }, 220);
+}
+
+let avisoAberto = null;
+
+function avisarMudanca(v, destino) {
+  if (avisoAberto) avisoAberto.remove();
+  const nomes = NOMES_DAS_ABAS[sessao.pa];
+  const aviso = el("div", "toast" + (destino === "n" ? " laranja" : destino === "a" ? " neutro" : ""));
+  const texto = el("span");
+  texto.append(destino === "f" ? "✓ " : "", el("b", "", v.descricao.length > 42 ? v.descricao.slice(0, 40) + "…" : v.descricao), ` foi para ${nomes[destino]}`);
+  aviso.append(texto);
+  // Voltar para "a separar" já é um desfazer: não precisa de outro.
+  if (destino !== "a") {
+    aviso.append(botao("desfazer", "Desfazer", () => {
+      delete sessao.m[v.indice];
+      salvar();
+      enfileirar(v, "desfeito", Math.max(0, Math.round((agora() - sessao.i) * 10) / 10));
+      aviso.remove();
+      const rolagem = window.scrollY;
+      telaLista();
+      window.scrollTo(0, rolagem);
+    }));
+  }
+  document.body.append(aviso);
+  avisoAberto = aviso;
+  setTimeout(() => aviso.remove(), 4500);
+}
+
+function listaVazia() {
+  const nomes = NOMES_DAS_ABAS[sessao.pa];
+  const naoAchados = abasDaLista(visiveis(), sessao.m).n.length;
+  const textos = {
+    a: naoAchados ? `Nada mais para conferir, mas ${quantos(naoAchados, "volume ficou", "volumes ficaram")} em ${nomes.n}. Dê uma última olhada antes de enviar.`
+      : sessao.pa === "C" ? "✓ Tudo carregado. Confira o resumo e envie." : "✓ Tudo separado. Confira o resumo e envie.",
+    f: `Nada em ${nomes.f} ainda. O que você conferir aparece aqui, o último no topo.`,
+    n: `Nenhum volume em ${nomes.n}.`,
+  };
+  return el("div", "caixa vazia" + (abaAberta === "a" ? (naoAchados ? " pendente" : " pronta") : ""), textos[abaAberta]);
 }
 
 const CORES_DA_ORIGEM = { "ESTOQUE": "estoque", "RESERVA": "reserva", "COLETAR NA LOJA": "coletar" };
@@ -726,12 +845,14 @@ function conjuntoDoProduto(v) {
   return bloco;
 }
 
-function cartaoDoVolume(v) {
+// solto: fora da moldura do produto (abas de feitos), então o cartão mostra o nome e o CD.
+function cartaoDoVolume(v, solto) {
   const marca = sessao.m[v.indice];
   const cartao = el("div", "volume" + (v.destaque & 4 ? " inteira" : "") +
     (marca ? (marca[0] === "C" ? " conferido" : " faltou") : ""));
+  if (solto) cartao.dataset.solto = "1";
   const selos = el("div", "selos");
-  const junto = v.volumes > 1;
+  const junto = v.volumes > 1 && !solto;
   if (!junto) selos.append(...selosDoCd(v));
   selos.append(v.volumes ? el("span", "selo" + (v.volumes > 1 ? " varios" : ""), `Vol ${v.volume}/${v.volumes}`)
     : el("span", "", "volumes não cadastrados"));
@@ -779,19 +900,25 @@ function comOutros(cartao, v) {
 
 function telaLista() {
   confirmando = null;
+  if (avisoAberto) avisoAberto.remove();
   atualizarTopo();
   app.innerHTML = "";
-  const lista = visiveis();
-  const nomes = new Set(lista.map((v) => v.descricao));
-  repetidos.forEach((paradas, descricao) => {
-    if (!nomes.has(descricao)) return;
-    const todas = paradas.slice(0, -1).join(", ") + " e " + paradas[paradas.length - 1];
-    app.append(el("div", "aviso", `Atenção: ${descricao} em ${paradas.length} paradas (${todas}). Confirme a parada nessas caixas.`));
-  });
+  const lista = abasDaLista(visiveis(), sessao.m)[abaAberta];
+  if (!lista.length) app.append(listaVazia());
+  if (abaAberta === "a") {
+    const nomes = new Set(lista.map((v) => v.descricao));
+    repetidos.forEach((paradas, descricao) => {
+      if (!nomes.has(descricao)) return;
+      const todas = paradas.slice(0, -1).join(", ") + " e " + paradas[paradas.length - 1];
+      app.append(el("div", "aviso", `Atenção: ${descricao} em ${paradas.length} paradas (${todas}). Confirme a parada nessas caixas.`));
+    });
+  }
   let grupo = "", produto = "", conjunto = null;
   lista.forEach((v) => {
     const titulo = `Parada ${v.parada} · Orç. ${v.orcamento} · ${v.loja}`;
     if (titulo !== grupo) app.append(el("div", "grupo", (grupo = titulo)));
+    // Nas abas de feitos a ordem é a do relógio: cada caixa vai solta, com o próprio nome.
+    if (abaAberta !== "a") return app.append(cartaoDoVolume(v, true));
     if (v.volumes < 2) return app.append(cartaoDoVolume(v));
     const chave = [titulo, v.cd, v.codigo, v.descricao, v.unidade].join("|");
     if (chave !== produto) {
@@ -800,9 +927,6 @@ function telaLista() {
     }
     conjunto.append(cartaoDoVolume(v));
   });
-  rodape.className = "rodape";
-  rodape.innerHTML = "";
-  rodape.append(botao("btn amarelo", "Ver resumo e enviar", telaEnvio));
   window.scrollTo(0, 0);
   buscarAndamento();
 }
