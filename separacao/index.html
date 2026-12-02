@@ -155,16 +155,26 @@ function listarVolumes(paradas) {
 
 // O que a câmera leu, no formato da planilha do WMS. A etiqueta GS1 traz "8006", o GTIN com um dígito na frente,
 // volume, total e às vezes "21" com o número de série da caixa.
+// Depois do GTIN (e do volume e total, no 8006) a etiqueta pode trazer outros campos (série, lote): são ignorados.
+// "01" + 14 dígitos é o GTIN-14.
 function normalizarCodigo(bruto) {
-  const texto = String(bruto).replace(/^\]C1/, "").replace(/[()\s\u001d]/g, "");
-  const gs1 = texto.match(/^8006\d(\d{13})(\d{4})(?:21.+)?$/);
-  return gs1 ? gs1[1] + gs1[2] : texto;
+  const texto = limparCodigo(bruto);
+  const gs1 = texto.match(/^8006\d(\d{13})(\d{4})/);
+  if (gs1) return gs1[1] + gs1[2];
+  const gtin = texto.match(/^01(\d{14})/);
+  return gtin ? gtin[1] : texto;
+}
+
+function limparCodigo(bruto) {
+  return String(bruto).replace(/^\]C1/, "").replace(/[()\s\u001d]/g, "");
 }
 
 // De quais caixas da rota é o código lido: "caixa" (volume certo), "produto" (código que não diz o volume) ou
 // "desconhecido" (outro produto, ou código interno da etiqueta).
 function acharCaixas(volumes, codigos, bruto) {
   const lido = normalizarCodigo(bruto);
+  // Código comum que só começa com "01" (ou "8006") não é GS1: se o texto inteiro está no cadastro, vale ele.
+  const inteiro = limparCodigo(bruto);
   const procurar = (numero) => {
     for (const [produto, porVolume] of Object.entries(codigos)) {
       const achados = Object.keys(porVolume).filter((v) => porVolume[v].includes(numero)).map(Number);
@@ -172,8 +182,8 @@ function acharCaixas(volumes, codigos, bruto) {
     }
     return null;
   };
-  let achado = procurar(lido);
-  const partes = lido.match(/^(\d{13})(\d{2})(\d{2})$/);
+  let achado = procurar(lido) || (inteiro !== lido ? procurar(inteiro) : null);
+  const partes = lido.match(/^(\d{13})(\d{2})(\d{2})$/) || inteiro.match(/^(\d{13})(\d{2})(\d{2})$/);
   if (!achado && partes) {
     const doProduto = procurar(partes[1]);
     // Só vale se o total de volumes escrito no código for o do produto: embalagem antiga não marca o volume errado.
@@ -267,7 +277,7 @@ function conferidoPorOutros(linhas, meuPapel, meuNome) {
 // Leitor de código de barras para os celulares sem leitor próprio no navegador (iPhone). Versão fixa e conferida.
 const BIBLIOTECA = "https://cdn.jsdelivr.net/npm/barcode-detector@3.0.8/dist/iife/ponyfill.js";
 const ASSINATURA = "sha384-Q49TeOaAN5rWcAFf63shXxfuJaPyQY2q9nk0JaqlRlyj3T1Yom5bljHeE7RW0R35";
-const FORMATOS = ["code_128", "ean_13", "ean_8", "itf", "upc_a"];
+const FORMATOS = ["code_128", "ean_13", "ean_8", "itf", "upc_a", "upc_e", "code_39", "data_matrix"];
 let preparo = null;
 
 function carregarBiblioteca() {
@@ -468,6 +478,29 @@ function enfileirar(v, situacao, segundos) {
   enviarFila();
 }
 
+// Código que a câmera leu e que não é de nenhuma caixa da rota: fica guardado para o Orbiway validar depois. Uma vez
+// por código e caixa em cada abertura da câmera (o leitor roda a cada 150 ms), no máximo 60 por pessoa e rota.
+const MAX_LEITURAS = 60;
+function guardarLeitura(v, codigo, formato, vistos) {
+  const lista = sessao.x || (sessao.x = []);
+  const chave = v.indice + "|" + codigo;
+  if (!codigo || vistos.has(chave) || lista.length >= MAX_LEITURAS) return false;
+  vistos.add(chave);
+  const segundos = Math.max(0, Math.round(agora() - sessao.i));
+  lista.push([v.indice, codigo.slice(0, 60), String(formato || "").slice(0, 20), segundos]);
+  salvar();
+  const rt = tempoReal();
+  if (rt) {
+    fila.push({ u: rt.u, k: rt.k, f: "registrar_leitura", c: { p_link: rt.l, p_volume: ids[v.indice],
+      p_codigo: codigo.slice(0, 60), p_formato: String(formato || "").slice(0, 20), p_pessoa: sessao.n,
+      p_aparelho: aparelho(), p_papel: PAPEL_NA_NUVEM[sessao.pa],
+      p_lido_em: new Date(Math.round((sessao.i + segundos) * 1000)).toISOString() } });
+    guardar("orbiway:fila", fila);
+    enviarFila();
+  }
+  return true;
+}
+
 // Um envio de cada vez e na ordem: o desfazer nunca passa na frente da marca.
 async function enviarFila() {
   if (enviando || !fila.length || navigator.onLine === false) return;
@@ -475,14 +508,15 @@ async function enviarFila() {
   try {
     while (fila.length) {
       const item = fila[0];
-      const [status, texto] = await chamarNuvem(item.u, item.k, "registrar_conferencia", item.c);
+      const [status, texto] = await chamarNuvem(item.u, item.k, item.f || "registrar_conferencia", item.c);
       const decisao = respostaDaNuvem(status, texto, item.c.p_situacao);
       if (!decisao.sai) {
-        item.c.p_tentativas = Math.min(99, item.c.p_tentativas + 1);
+        if (item.c.p_tentativas !== undefined) item.c.p_tentativas = Math.min(99, item.c.p_tentativas + 1);
         guardar("orbiway:fila", fila);
         break;
       }
-      if (decisao.aviso) avisoDaNuvem = decisao.aviso;
+      // Leitura recusada (ou função ainda não criada no Supabase) não assusta ninguém: vai no resultado do WhatsApp.
+      if (decisao.aviso && !item.f) avisoDaNuvem = decisao.aviso;
       fila.shift();
       guardar("orbiway:fila", fila);
     }
@@ -521,7 +555,8 @@ function pintarOutros() {
 function pintarEstado() {
   const lugar = document.getElementById("estado-rt");
   if (!lugar) return;
-  const espera = fila.length ? `${fila.length} aguardando envio` : "";
+  const marcas = fila.filter((item) => !item.f).length;
+  const espera = marcas ? `${marcas} aguardando envio` : "";
   lugar.textContent = [espera, avisoDaNuvem].filter(Boolean).join(" · ");
 }
 
@@ -767,6 +802,7 @@ async function abrirCamera(v, cartao) {
   const retorno = el("div", "retorno");
   const escolha = el("div");
   let fluxo = null, parada = false, ultimaCaixa = 0;
+  const vistos = new Set();
   const dizer = (classe, mensagem) => { retorno.className = "retorno " + classe; retorno.textContent = mensagem; };
   const desligar = () => { if (fluxo) fluxo.getTracks().forEach((t) => t.stop()); };
   const fechar = () => { desligar(); quadro.remove(); };
@@ -811,6 +847,7 @@ async function abrirCamera(v, cartao) {
       return dizer("atencao", "Esse código é do produto e não mostra o volume. Leia o outro código da etiqueta, ou feche e use Conferir.");
     }
     if (r.tipo === "produto") return dizer("errado", `Não é este produto. Você leu: ${r.caixas[0] ? r.caixas[0].descricao : "outro produto"}.`);
+    guardarLeitura(v, normalizarCodigo(r.bruto), r.formato, vistos);
     return dizer("errado", "Esse código não é de nenhuma caixa desta rota. Se a etiqueta tiver outro código, leia o outro; ou feche e use Conferir.");
   };
 
@@ -837,7 +874,8 @@ async function abrirCamera(v, cartao) {
     try {
       const achados = video.readyState >= 2 ? await leitor.detect(video) : [];
       // Numa imagem com vários códigos vale o que mais se aproxima desta caixa.
-      const lidos = achados.map((c) => acharCaixas(volumes, rota.b, c.rawValue)).sort((a, b) => peso(b) - peso(a));
+      const lidos = achados.map((c) => ({ ...acharCaixas(volumes, rota.b, c.rawValue), bruto: c.rawValue, formato: c.format }))
+        .sort((a, b) => peso(b) - peso(a));
       if (lidos.length && quadro.isConnected && !parada) tratar(lidos[0]);
     } catch (e) {
       dizer("errado", "O leitor falhou. Feche e use Conferir.");
@@ -865,7 +903,7 @@ function resumo() {
 async function montarMensagem(r) {
   const pacote = { v: 1, id: rota.id, r: rota.r, z: rota.z, zn: rota.zn, d: rota.d, g: rota.g || 0, pa: sessao.pa, pt: sessao.pt, n: sessao.n,
                    i: sessao.i, f: sessao.i + r.duracao, e: Math.floor(agora()), min: rota.min, p: rota.p, m: r.marcas,
-                   ap: tempoReal() ? aparelho() : undefined };
+                   x: sessao.x && sessao.x.length ? sessao.x : undefined, ap: tempoReal() ? aparelho() : undefined };
   const bytes = new TextEncoder().encode(JSON.stringify(pacote));
   const codigo = "ORS1." + bytesParaB64url(await passarPorStream(bytes, new CompressionStream("deflate")));
   const verbo = sessao.pa === "C" ? "carregados" : "separados";
