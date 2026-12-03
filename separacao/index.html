@@ -466,7 +466,11 @@ function iniciar(dados, codigo) {
 }
 
 // Rota rural repete os números de Campina: vai com o nome.
-const nomeDaRota = () => (rota.z ? "ZR " + rota.r + (rota.zn ? " · " + rota.zn : "") : "Rota " + rota.r);
+const nomeDaRota = () => (rota.z === "BREJO" ? (rota.zn || "Rota Brejo")
+  : rota.z ? "ZR " + rota.r + (rota.zn ? " · " + rota.zn : "") : "Rota " + rota.r);
+// A Rota Brejo descarrega tudo na filial: não tem ordem de carregamento.
+const fraseDaOrdem = (rota, sessao, abas) => (rota.z !== "BREJO" && sessao.pa === "C" && abas.a.length
+  ? `Ordem: comece pela parada ${abas.a[0].parada} (fundo do caminhão)` : "");
 
 // ---------------------------------------------------------------------------
 // Tempo real: só existe quando o link traz o endereço do projeto. Sem isso (ou sem internet), a página segue igual.
@@ -710,7 +714,7 @@ function atualizarTopo() {
   const abas = abasDaLista(lista, sessao.m);
   const feitos = abas.f.length;
   cabecalho(`${PAPEIS[sessao.pa]}${sessao.pt ? " · " + PARTES[sessao.pt] : ""} · ${sessao.n}`, nomeDaRota(),
-    sessao.pa === "C" && abas.a.length ? `Ordem: comece pela parada ${abas.a[0].parada} (fundo do caminhão)` : "");
+    fraseDaOrdem(rota, sessao, abas));
   const contagem = el("div", "contagem");
   const [progresso, problema] = textoDoTopo(sessao.pa, sessao.pt, lista.length, feitos, abas.n.length);
   contagem.append(el("span", "parte", progresso), el("span", "falta", problema));
