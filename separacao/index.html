@@ -121,6 +121,8 @@
   .outros { color: var(--verde); font-weight: 700; margin-top: 10px; line-height: 1.45; white-space: pre-line; }
   .outros:empty { display: none; }
   .volume.por-outro { border-color: var(--verde); }
+  .volume.faltou-outro { border-color: var(--laranja); }
+  .volume.faltou-outro .outros { color: #F7C7A0; }
   .estado-rt { color: var(--laranja); font-weight: 700; margin-top: 8px; line-height: 1.4; }
   .estado-rt:empty { display: none; }
   .contagem { flex-wrap: wrap; row-gap: 2px; }
@@ -581,6 +583,15 @@ async function buscarAndamento() {
     const linhas = JSON.parse(texto);
     if (Array.isArray(linhas) && rota.rt === rt) linhasDaNuvem = linhas;
   } catch (e) { return; }
+  outros = marcasDosOutros(linhasDaNuvem, PAPEL_NA_NUVEM[sessao.pa], sessao.n, ids);
+  // Câmera aberta ou "Sim, parada X" na tela: espera a próxima busca para não tirar o cartão da mão de ninguém.
+  if (naLista && confirmando === null && !document.querySelector(".camera")
+      && assinaturaDasAbas(abasAgora()) !== mostrada) {
+    const rolagem = window.scrollY;
+    telaLista(true);
+    window.scrollTo(0, rolagem);
+    return;
+  }
   pintarOutros();
 }
 
@@ -590,11 +601,16 @@ function pintarOutros() {
   const porCaixa = conferidoPorOutros(linhasDaNuvem, PAPEL_NA_NUVEM[sessao.pa], sessao.n);
   document.querySelectorAll(".volume[data-caixa]").forEach((cartao) => {
     const achados = porCaixa[ids[cartao.dataset.caixa]] || [];
-    cartao.querySelector(".outros").textContent = achados.map((l) => {
-      const verbo = l.papel === "carregamento" ? "carregado" : sessao.pa === "C" ? "separado" : "conferido";
-      return `✓ ${verbo} por ${l.pessoa} · ${hora(Date.parse(l.conferido_em) / 1000)}`;
-    }).join("\n");
+    const dele = outros[cartao.dataset.caixa];
+    const naoAchou = !achados.length && dele && dele[0] === "N" && !sessao.m[cartao.dataset.caixa];
+    cartao.querySelector(".outros").textContent = naoAchou
+      ? `${sessao.pa === "C" ? "Não carregado" : "Não achado"} por ${dele[2]} às ${hora(dele[1])}`
+      : achados.map((l) => {
+        const verbo = l.papel === "carregamento" ? "carregado" : sessao.pa === "C" ? "separado" : "conferido";
+        return `✓ ${verbo} por ${l.pessoa} · ${hora(Date.parse(l.conferido_em) / 1000)}`;
+      }).join("\n");
     cartao.classList.toggle("por-outro", achados.length > 0 && !sessao.m[cartao.dataset.caixa]);
+    cartao.classList.toggle("faltou-outro", Boolean(naoAchou));
   });
 }
 
@@ -611,6 +627,7 @@ function ligarTempoReal() {
   linhasDaNuvem = [];
   avisoDaNuvem = "";
   ids = idsDosVolumes(rota.p);
+  outros = {};
   const rt = tempoReal();
   // O que sobrou na fila de outra rota é enviado mesmo que este link não tenha tempo real.
   enviarFila();
@@ -627,6 +644,7 @@ function cabecalho(marca, titulo, sub) {
 }
 
 function telaEntrada() {
+  naLista = false;
   const escolha = { pa: sessao ? sessao.pa : "", pt: sessao ? sessao.pt : "", n: sessao ? sessao.n : lembrar("orbiway:nome") || "" };
   const desenhar = () => {
     cabecalho("Orbiway · CD4", "Separação e carregamento", `${nomeDaRota()} · entrega ${dataCurta(rota.d)}`);
@@ -689,29 +707,61 @@ const visiveis = () => sessao.pa === "C" ? volumes : volumes.filter((v) => v.gru
 const faltaTexto = () => sessao.pa === "C" ? "não carregado" : "não encontrado";
 
 // a: falta fazer, na ordem da rota; f: feitos, o último no topo; n: não encontrados ou não carregados.
-function abasDaLista(lista, marcas) {
+// outros: o que as outras pessoas da mesma função marcaram (marcasDosOutros). Quem achou ganha de quem não achou.
+function abasDaLista(lista, marcas, outros = {}, inicio = 0) {
   const abas = { a: [], f: [], n: [] };
+  const quando = new Map();
   lista.forEach((v) => {
-    const marca = marcas[v.indice];
-    abas[!marca ? "a" : marca[0] === "C" ? "f" : "n"].push(v);
+    const minha = marcas[v.indice], dele = outros[v.indice];
+    const marca = [minha && [minha[0], inicio + minha[1]], dele && [dele[0], dele[1]]].filter(Boolean)
+      .sort((x, y) => (x[0] === y[0] ? y[1] - x[1] : x[0] === "C" ? -1 : 1))[0];
+    if (!marca) return abas.a.push(v);
+    quando.set(v.indice, marca[1]);
+    abas[marca[0] === "C" ? "f" : "n"].push(v);
   });
-  const quando = (v) => marcas[v.indice][1];
-  abas.f.sort((x, y) => quando(y) - quando(x));
-  abas.n.sort((x, y) => quando(y) - quando(x));
+  const recente = (x, y) => quando.get(y.indice) - quando.get(x.indice);
+  abas.f.sort(recente);
+  abas.n.sort(recente);
   return abas;
 }
 // fim de abasDaLista
+
+// {índice da caixa: [situação, quando, quem]} das outras pessoas na mesma função. Vale a marca mais nova de cada
+// pessoa ("desfeito" apaga); entre pessoas, achar ganha de não achar.
+function marcasDosOutros(linhas, meuPapel, meuNome, idsDosVolumes) {
+  const igual = (nome) => String(nome).trim().replace(/\s+/g, " ").toLowerCase();
+  const posicao = new Map(idsDosVolumes.map((id, i) => [id, i]));
+  const ultimas = new Map();
+  linhas.forEach((l) => {
+    if (l.papel !== meuPapel || igual(l.pessoa) === igual(meuNome)) return;
+    const chave = l.volume_id + "|" + igual(l.pessoa);
+    const antes = ultimas.get(chave);
+    if (!antes || Date.parse(l.conferido_em) >= Date.parse(antes.conferido_em)) ultimas.set(chave, l);
+  });
+  const marcas = {};
+  ultimas.forEach((l) => {
+    const i = posicao.get(l.volume_id);
+    if (i === undefined || !["ok", "nao_encontrado", "nao_carregado"].includes(l.situacao)) return;
+    const marca = [l.situacao === "ok" ? "C" : "N", Date.parse(l.conferido_em) / 1000, l.pessoa];
+    const atual = marcas[i];
+    if (!atual || (marca[0] === "C" && atual[0] === "N") || (marca[0] === atual[0] && marca[1] > atual[1])) marcas[i] = marca;
+  });
+  return marcas;
+}
+// fim de marcasDosOutros
 
 const NOMES_DAS_ABAS = {
   S: { a: "A separar", f: "Separados", n: "Não achados" },
   C: { a: "A carregar", f: "Carregados", n: "Não carregados" },
 };
-let abaAberta = "a";
-const abaDoVolume = (v) => { const m = sessao.m[v.indice]; return !m ? "a" : m[0] === "C" ? "f" : "n"; };
+let abaAberta = "a", outros = {}, mostrada = "", naLista = false;
+const abasAgora = () => abasDaLista(visiveis(), sessao.m, outros, sessao.i);
+const abaDoVolume = (v) => { const abas = abasAgora(); return ["a", "f", "n"].find((k) => abas[k].includes(v)); };
+const assinaturaDasAbas = (abas) => ["a", "f", "n"].map((k) => abas[k].map((v) => v.indice).join(",")).join("|");
 
 function atualizarTopo() {
   const lista = visiveis();
-  const abas = abasDaLista(lista, sessao.m);
+  const abas = abasAgora();
   const feitos = abas.f.length;
   cabecalho(`${PAPEIS[sessao.pa]}${sessao.pt ? " · " + PARTES[sessao.pt] : ""} · ${sessao.n}`, nomeDaRota(),
     fraseDaOrdem(rota, sessao, abas));
@@ -768,6 +818,7 @@ function redesenhar(v, cartao) {
   confirmando = null;
   salvar();
   atualizarTopo();
+  mostrada = assinaturaDasAbas(abasAgora());
   const destino = abaDoVolume(v);
   if (destino === abaAberta) return cartao.replaceWith(cartaoDoVolume(v, cartao.dataset.solto === "1"));
   tirarDaLista(cartao);
@@ -817,7 +868,7 @@ function avisarMudanca(v, destino) {
 
 function listaVazia() {
   const nomes = NOMES_DAS_ABAS[sessao.pa];
-  const naoAchados = abasDaLista(visiveis(), sessao.m).n.length;
+  const naoAchados = abasAgora().n.length;
   const textos = {
     a: naoAchados ? `Nada mais para conferir, mas ${quantos(naoAchados, "volume ficou", "volumes ficaram")} em ${nomes.n}. Dê uma última olhada antes de enviar.`
       : sessao.pa === "C" ? "✓ Tudo carregado. Confira o resumo e envie." : "✓ Tudo separado. Confira o resumo e envie.",
@@ -851,7 +902,9 @@ function conjuntoDoProduto(v) {
 
 // solto: fora da moldura do produto (abas de feitos), então o cartão mostra o nome e o CD.
 function cartaoDoVolume(v, solto) {
-  const marca = sessao.m[v.indice];
+  const dele = outros[v.indice];
+  // Achado por outra pessoa depois do meu "não encontrado": vale o achado.
+  const marca = dele && dele[0] === "C" && sessao.m[v.indice] && sessao.m[v.indice][0] === "N" ? null : sessao.m[v.indice];
   const cartao = el("div", "volume" + (v.destaque & 4 ? " inteira" : "") +
     (marca ? (marca[0] === "C" ? " conferido" : " faltou") : ""));
   if (solto) cartao.dataset.solto = "1";
@@ -875,9 +928,17 @@ function cartaoDoVolume(v, solto) {
       }));
     return comOutros(cartao, v);
   }
+  if (dele && dele[0] === "C") {
+    // Feito por outra pessoa: só mostra quem e quando. Desfazer fica com quem marcou.
+    cartao.classList.add("conferido");
+    cartao.append(el("div", "situacao", `✓ ${sessao.pa === "C" ? "carregado" : "separado"} · ${dele[2]} · ${hora(dele[1])}`));
+    return cartao;
+  }
+  const procurando = Boolean(dele) && sessao.pa === "S";
   const acoes = el("div", "acoes");
   if (confirmando !== v.indice && podeLer(v)) {
-    cartao.append(botao("btn amarelo ler", "Ler código de barras", () => abrirCamera(v, cartao)));
+    cartao.append(botao("btn amarelo ler", procurando ? "Achei · ler código de barras" : "Ler código de barras",
+      () => abrirCamera(v, cartao)));
   }
   if (confirmando === v.indice) {
     acoes.append(botao("btn verde", `Sim, parada ${v.parada}`, () => marcar(v, "C", true, cartao)),
@@ -885,11 +946,12 @@ function cartaoDoVolume(v, solto) {
     cartao.append(el("div", "pergunta", `Esta caixa é da parada ${v.parada}?`), acoes);
     return comOutros(cartao, v);
   }
-  acoes.append(botao("btn verde", "Conferir", () => {
+  acoes.append(botao("btn verde", procurando ? "Achei · conferir" : "Conferir", () => {
     if (!repetidos.has(v.descricao)) return marcar(v, "C", false, cartao);
     confirmando = v.indice;
     cartao.replaceWith(cartaoDoVolume(v));
-  }), botao("btn nao", sessao.pa === "C" ? "Não carregado" : "Não encontrado", () => marcar(v, "N", false, cartao)));
+  }), botao("btn nao", procurando ? "Continua sem achar" : sessao.pa === "C" ? "Não carregado" : "Não encontrado",
+    () => marcar(v, "N", false, cartao)));
   cartao.append(acoes);
   return comOutros(cartao, v);
 }
@@ -902,12 +964,18 @@ function comOutros(cartao, v) {
   return cartao;
 }
 
-function telaLista() {
+// daNuvem: redesenho pela busca do tempo real; mantém o aviso aberto e não busca de novo.
+function telaLista(chamada) {
+  // O botão "Voltar para a lista" passa o clique aqui: só o true da busca conta.
+  const daNuvem = chamada === true;
   confirmando = null;
-  if (avisoAberto) avisoAberto.remove();
+  naLista = true;
+  if (avisoAberto && !daNuvem) avisoAberto.remove();
   atualizarTopo();
   app.innerHTML = "";
-  const lista = abasDaLista(visiveis(), sessao.m)[abaAberta];
+  const abas = abasAgora();
+  mostrada = assinaturaDasAbas(abas);
+  const lista = abas[abaAberta];
   if (!lista.length) app.append(listaVazia());
   if (abaAberta === "a") {
     const nomes = new Set(lista.map((v) => v.descricao));
@@ -931,6 +999,7 @@ function telaLista() {
     }
     conjunto.append(cartaoDoVolume(v));
   });
+  if (daNuvem) return;
   window.scrollTo(0, 0);
   buscarAndamento();
 }
@@ -1059,6 +1128,7 @@ async function montarMensagem(r) {
 }
 
 async function telaEnvio() {
+  naLista = false;
   const r = resumo();
   // Montada antes do toque: o iPhone só deixa copiar se a cópia acontecer na hora do toque.
   const mensagem = await montarMensagem(r);
@@ -1107,6 +1177,7 @@ async function telaEnvio() {
 }
 
 function telaDeColagem(mensagem) {
+  naLista = false;
   cabecalho("Orbiway · CD4", "Não foi possível abrir", "");
   app.innerHTML = "";
   const caixa = el("div", "erro", mensagem);
