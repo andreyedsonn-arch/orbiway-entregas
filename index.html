@@ -323,6 +323,11 @@ function carregar() {
   } catch (e) { /* sem armazenamento: segue só na memória */ }
 }
 
+// Parada da ZR vem sem ponto no mapa (lat e lon nulos): não tem distância para conferir.
+function temPonto(parada) {
+  return parada[6] != null && parada[7] != null;
+}
+
 function distanciaMetros(lat1, lon1, lat2, lon2) {
   const r = 6371000, rad = Math.PI / 180;
   const dLat = (lat2 - lat1) * rad, dLon = (lon2 - lon1) * rad;
@@ -379,7 +384,7 @@ async function marcar(indice, situacao, motivo, observacao, cartao, voltaram) {
   const marca = { s: situacao, m: motivo || "", o: observacao || "", t: Math.floor(Date.now() / 1000) };
   if (voltaram) marca.v = voltaram;
   if (local) {
-    marca.dm = distanciaMetros(local.lat, local.lon, parada[6], parada[7]);
+    if (temPonto(parada)) marca.dm = distanciaMetros(local.lat, local.lon, parada[6], parada[7]);
     marca.ac = local.precisao;
   }
   marcas[indice] = marca;
@@ -440,7 +445,8 @@ function cabecalho(parada, indice, selo, completo) {
     info.append(lista);
   }
   const lado = el("div", "lado");
-  lado.append(iconeLink("", `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`, "mapa", "Abrir no mapa", true));
+  const busca = temPonto(parada) ? `${lat},${lon}` : encodeURIComponent([endereco, "PB"].filter(Boolean).join(", "));
+  lado.append(iconeLink("", `https://www.google.com/maps/search/?api=1&query=${busca}`, "mapa", "Abrir no mapa", true));
   if (telefone) lado.append(iconeLink("ligar", `tel:+55${telefone}`, "ligar", "Ligar para o cliente", false));
   cab.append(info, lado);
   return cab;
@@ -464,7 +470,7 @@ function cartaoFeito(parada, indice) {
   const info = cab.querySelector(".info");
   info.append(status);
   if (marca.o) info.append(el("div", "hora", `Obs.: ${marca.o}`));
-  if (marca.dm === undefined) info.append(el("div", "sem-gps", "Sem localização: confira se o GPS está ligado."));
+  if (marca.dm === undefined && temPonto(parada)) info.append(el("div", "sem-gps", "Sem localização: confira se o GPS está ligado."));
   if (marca.s === "T") {
     const produtos = parada[11] || [];
     info.append(el("div", "voltaram", "Voltou: " + (marca.v || []).map((i) => {
