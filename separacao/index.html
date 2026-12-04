@@ -43,6 +43,8 @@
   .escolha small { display: block; font-size: .82rem; font-weight: 400; color: var(--suave); margin-top: 6px; }
   .escolha.marcada { background: var(--amarelo); border-color: var(--amarelo); color: #111; }
   .escolha.marcada small { color: #3b3200; }
+  .docas { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .docas .escolha { padding: 12px 0; text-align: center; font-family: var(--titulo); font-size: 1.3rem; }
   .escolha:disabled { opacity: .4; cursor: default; }
   .campo { width: 100%; background: var(--card); border: 1px solid var(--linha); border-radius: 14px; color: var(--texto);
     padding: 15px 18px; font-size: 1.1rem; outline: none; }
@@ -520,7 +522,7 @@ function enfileirar(v, situacao, segundos) {
   const quando = new Date(Math.round((sessao.i + segundos) * 1000)).toISOString();
   fila.push({ u: rt.u, k: rt.k, c: { p_link: rt.l, p_volume: ids[v.indice], p_papel: PAPEL_NA_NUVEM[sessao.pa],
     p_parte: PARTE_NA_NUVEM[sessao.pt || ""], p_pessoa: sessao.n, p_aparelho: aparelho(), p_situacao: situacao,
-    p_tentativas: 0, p_conferido_em: quando } });
+    p_tentativas: 0, p_conferido_em: quando, p_doca: sessao.pa === "S" && sessao.dk ? sessao.dk : null } });
   guardar("orbiway:fila", fila);
   pintarEstado();
   enviarFila();
@@ -645,7 +647,11 @@ function cabecalho(marca, titulo, sub) {
 
 function telaEntrada() {
   naLista = false;
-  const escolha = { pa: sessao ? sessao.pa : "", pt: sessao ? sessao.pt : "", n: sessao ? sessao.n : lembrar("orbiway:nome") || "" };
+  const escolha = { pa: sessao ? sessao.pa : "", pt: sessao ? sessao.pt : "", n: sessao ? sessao.n : lembrar("orbiway:nome") || "",
+                    // Doca de outra rota não vem marcada: cada rota pede a escolha de novo.
+                    dk: (sessao && sessao.dk) || 0 };
+  const docas = Math.min(30, Math.max(1, Number(rota.dk) || 8));
+  if (escolha.dk > docas) escolha.dk = 0;
   const desenhar = () => {
     cabecalho("Orbiway · CD4", "Separação e carregamento", `${nomeDaRota()} · entrega ${dataCurta(rota.d)}`);
     app.innerHTML = "";
@@ -656,6 +662,7 @@ function telaEntrada() {
       const nova = { pa: escolha.pa, pt: escolha.pa === "S" ? escolha.pt : "", n: nome };
       // Mesmo nome, função e parte: continua de onde parou.
       sessao = lembrar(chaveSessao(nova)) || { ...nova, i: Math.floor(agora()), m: {} };
+      if (sessao.pa === "S") sessao.dk = escolha.dk;
       guardar("orbiway:nome", nome);
       salvar();
       abaAberta = "a";
@@ -663,7 +670,8 @@ function telaEntrada() {
     });
     const liberar = () => {
       // O tempo real pede nome com 2 letras ou mais.
-      comecar.disabled = !(escolha.n.trim().length >= (tempoReal() ? 2 : 1) && escolha.pa && (escolha.pa === "C" || escolha.pt));
+      comecar.disabled = !(escolha.n.trim().length >= (tempoReal() ? 2 : 1) && escolha.pa
+        && (escolha.pa === "C" || (escolha.pt && escolha.dk)));
       const salva = !comecar.disabled && lembrar(chaveSessao({ pa: escolha.pa, pt: escolha.pa === "S" ? escolha.pt : "",
         n: escolha.n.trim().replace(/\s+/g, " ") }));
       comecar.textContent = salva ? "Continuar de onde parou" : "Começar";
@@ -685,6 +693,12 @@ function telaEntrada() {
         const n = volumes.filter((v) => v.grupo === GRUPOS[parte]).length;
         return [parte, PARTES[parte], quantos(n, "volume", "volumes"), !n];
       })));
+      const grade = el("div", "docas");
+      for (let numero = 1; numero <= docas; numero++) {
+        grade.append(botao("escolha" + (escolha.dk === numero ? " marcada" : ""), String(numero),
+          () => { escolha.dk = numero; desenhar(); }));
+      }
+      app.append(el("div", "rotulo", "Doca onde vai deixar os produtos"), grade);
     }
     const nome = el("input", "campo");
     nome.placeholder = "Digite seu nome";
@@ -763,7 +777,7 @@ function atualizarTopo() {
   const lista = visiveis();
   const abas = abasAgora();
   const feitos = abas.f.length;
-  cabecalho(`${PAPEIS[sessao.pa]}${sessao.pt ? " · " + PARTES[sessao.pt] : ""} · ${sessao.n}`, nomeDaRota(),
+  cabecalho(`${PAPEIS[sessao.pa]}${sessao.pt ? " · " + PARTES[sessao.pt] : ""}${sessao.dk && sessao.pa === "S" ? " · Doca " + sessao.dk : ""} · ${sessao.n}`, nomeDaRota(),
     fraseDaOrdem(rota, sessao, abas));
   const contagem = el("div", "contagem");
   const [progresso, problema] = textoDoTopo(sessao.pa, sessao.pt, lista.length, feitos, abas.n.length);
@@ -1118,7 +1132,7 @@ function resumo() {
 
 async function montarMensagem(r) {
   const pacote = { v: 1, id: rota.id, r: rota.r, z: rota.z, zn: rota.zn, d: rota.d, g: rota.g || 0, pa: sessao.pa, pt: sessao.pt, n: sessao.n,
-                   i: sessao.i, f: sessao.i + r.duracao, e: Math.floor(agora()), min: rota.min, p: rota.p, m: r.marcas,
+                   dk: sessao.pa === "S" && sessao.dk ? sessao.dk : undefined, i: sessao.i, f: sessao.i + r.duracao, e: Math.floor(agora()), min: rota.min, p: rota.p, m: r.marcas,
                    x: sessao.x && sessao.x.length ? sessao.x : undefined, ap: tempoReal() ? aparelho() : undefined };
   const bytes = new TextEncoder().encode(JSON.stringify(pacote));
   const codigo = "ORS1." + bytesParaB64url(await passarPorStream(bytes, new CompressionStream("deflate")));
