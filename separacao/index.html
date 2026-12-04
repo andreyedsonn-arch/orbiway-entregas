@@ -183,13 +183,21 @@ function listarVolumes(paradas) {
 // O que a câmera leu, no formato da planilha do WMS. A etiqueta GS1 traz "8006", o GTIN com um dígito na frente,
 // volume, total e às vezes "21" com o número de série da caixa.
 // Depois do GTIN (e do volume e total, no 8006) a etiqueta pode trazer outros campos (série, lote): são ignorados.
-// "01" + 14 dígitos é o GTIN-14.
+// "01" + 14 dígitos é o GTIN-14. Algumas etiquetas (rack Topázio) trazem "01" + o EAN-13 sem o zero do GTIN:
+// só vale se o dígito verificador do EAN bater, senão um código interno começado em "01" viraria EAN.
 function normalizarCodigo(bruto) {
   const texto = limparCodigo(bruto);
   const gs1 = texto.match(/^8006\d(\d{13})(\d{4})/);
   if (gs1) return gs1[1] + gs1[2];
   const gtin = texto.match(/^01(\d{14})/);
-  return gtin ? gtin[1] : texto;
+  if (gtin) return gtin[1];
+  const semZero = texto.match(/^01(\d{13})$/);
+  return semZero && eanValido(semZero[1]) ? semZero[1] : texto;
+}
+
+function eanValido(ean) {
+  const soma = [...ean.slice(0, 12)].reduce((total, d, i) => total + Number(d) * (i % 2 ? 3 : 1), 0);
+  return (10 - (soma % 10)) % 10 === Number(ean[12]);
 }
 
 function limparCodigo(bruto) {
