@@ -1057,6 +1057,14 @@ async function abrirCamera(v, cartao) {
   // 2: é esta caixa; 1: é outra caixa da rota; 0: o código não diz a caixa.
   const peso = (r) => r.tipo !== "caixa" ? 0 : r.caixas.some(mesmaCaixa) ? 2 : 1;
 
+  const aceitar = () => {
+    if (!repetidos.has(v.descricao)) return marcarLida(false);
+    parada = true;
+    dizer("atencao", `Este produto vai em mais de uma parada. Esta caixa é da parada ${v.parada}?`);
+    escolha.append(botao("btn verde", `Sim, parada ${v.parada}`, () => marcarLida(true)),
+      botao("btn", "Não é", fechar));
+  };
+
   const tratar = (r) => {
     if (r.tipo === "caixa") {
       ultimaCaixa = agora();
@@ -1064,18 +1072,12 @@ async function abrirCamera(v, cartao) {
       if (!r.caixas.some(mesmaCaixa)) {
         return dizer("errado", `Não é esta caixa. Você leu: ${nomeDaCaixa(r.caixas[0])}.`);
       }
-      if (!repetidos.has(v.descricao)) return marcarLida(false);
-      parada = true;
-      dizer("atencao", `Este produto vai em mais de uma parada. Esta caixa é da parada ${v.parada}?`);
-      escolha.append(botao("btn verde", `Sim, parada ${v.parada}`, () => marcarLida(true)),
-        botao("btn", "Não é", fechar));
-      return;
+      return aceitar();
     }
     // Etiqueta com dois códigos: o do produto não apaga o aviso da caixa lida há pouco.
     if (agora() - ultimaCaixa < 3) return;
-    if (r.tipo === "produto" && r.caixas.some((x) => x.codigo === v.codigo)) {
-      return dizer("atencao", "Esse código é do produto e não mostra o volume. Leia o outro código da etiqueta, ou feche e use Conferir.");
-    }
+    // EAN do produto de vários volumes: vale para o volume aberto na tela.
+    if (r.tipo === "produto" && r.caixas.some((x) => x.codigo === v.codigo)) return aceitar();
     if (r.tipo === "produto") return dizer("errado", `Não é este produto. Você leu: ${r.caixas[0] ? r.caixas[0].descricao : "outro produto"}.`);
     guardarLeitura(v, normalizarCodigo(r.bruto), r.formato, vistos);
     return dizer("errado", "Esse código não é de nenhuma caixa desta rota. Etiqueta de série ou de transporte não serve: procure o código do produto (13 ou 17 números) e leia; ou feche e use Conferir.");
