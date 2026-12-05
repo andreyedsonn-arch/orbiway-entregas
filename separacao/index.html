@@ -193,6 +193,18 @@
   .rc-destino.entrega { background: #1F9D58; color: #fff; }
   .rc-destino.vempegar { background: #A78BFA; color: #1B1433; }
   .rc-destino.estoque { background: #8A90A0; color: #111; }
+  .rc-grupo { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .rc-destino.mini { font-size: .72rem; padding: 2px 8px; letter-spacing: .04em; }
+  .rc-produto { margin-bottom: 10px; }
+  .rc-produto > .nome { margin: 8px 4px 4px; }
+  .rc-vol { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px 10px; padding: 10px 4px 0; }
+  .rc-vol + .rc-vol { border-top: 1px solid var(--linha); margin-top: 10px; }
+  .rc-vol b { color: var(--amarelo); white-space: nowrap; justify-self: end; }
+  .rc-vol b.ok { color: var(--verde); }
+  .rc-vol .acoes { grid-column: 1 / -1; margin-top: 2px; }
+  .rc-vol .btn { min-height: 40px; font-size: .9rem; margin: 0; }
+  .rc-marcado .acoes-rc { display: flex; gap: 10px; margin-top: 10px; }
+  .rc-marcado .acoes-rc .btn { min-height: 38px; font-size: .86rem; margin: 0; }
   .rc-falta { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px;
     border: 1px solid var(--linha); border-radius: 12px; margin-bottom: 8px; background: #0B0C10; font-size: .93rem; }
   .rc-falta b { color: var(--amarelo); white-space: nowrap; }
@@ -1294,12 +1306,16 @@ const CLASSE_DO_DESTINO = { EN: "entrega", VP: "vempegar", ES: "estoque" };
 const ORDEM_DO_DESTINO = { EN: 0, VP: 1, ES: 2 };
 // Na nuvem a coluna "parte" leva como foi conferido: câmera, digitado ou manual.
 const PARTE_DO_COMO = { 1: "linha_branca", 2: "moveis_demais", 3: "todos" };
-let outrosRec = {}, camRec = null, telaRec = "", listaCheia = false;
+let outrosRec = {}, camRec = null, telaRec = "", listaCheia = false, abaRec = "a";
 const vistosRec = new Map();
 let ultimaCaixaRec = 0;
 
 const ehRecebimento = () => Boolean(rota) && rota.m === "R";
-const chegou = (i) => Boolean(sessao.m[i] || outrosRec[i]);
+// Chegou: conferido ou avariado, por mim ou por outra pessoa. "Não veio" (N) não conta, e quem achou ganha de quem
+// não achou.
+const marcaChegou = (m) => Boolean(m) && (m[0] === "C" || m[0] === "A");
+const chegou = (i) => marcaChegou(sessao.m[i]) || marcaChegou(outrosRec[i]);
+const naoVeio = (i) => !chegou(i) && Boolean((sessao.m[i] && sessao.m[i][0] === "N") || (outrosRec[i] && outrosRec[i][0] === "N"));
 const tituloDoDoc = (v) => rota.dc[v.parada - 1][0];
 const lugarDoVolume = (v) => (v.cd === "ES" || !v.filial ? tituloDoDoc(v) : `Loja ${v.filial}`);
 const segundosAgora = () => Math.max(0, Math.round((agora() - sessao.i) * 10) / 10);
@@ -1313,8 +1329,10 @@ const nomeDoVolume = (v) => bonito(v.descricao) + (v.volumes > 1 ? ` · vol ${v.
 const ordemDeLeitura = (a, b) => ORDEM_DO_DESTINO[a.cd] - ORDEM_DO_DESTINO[b.cd] || a.indice - b.indice;
 
 // Para onde vai a leitura de um produto: a próxima caixa que falta, entrega antes de vem pegar e estoque por último.
+// Caixa marcada como "não veio" só recebe a leitura depois das que ainda estão sem marca.
 function proximoDoProduto(caixas) {
-  return caixas.filter((v) => !chegou(v.indice)).sort(ordemDeLeitura)[0] || null;
+  return caixas.filter((v) => !chegou(v.indice))
+    .sort((a, b) => naoVeio(a.indice) - naoVeio(b.indice) || ordemDeLeitura(a, b))[0] || null;
 }
 
 function resumoDoDoc(numero) {
@@ -1533,6 +1551,14 @@ function conferirRec(v, como, avaria) {
   atualizarRec();
 }
 
+function naoVeioRec(v) {
+  const segundos = segundosAgora();
+  sessao.m[v.indice] = ["N", segundos, 0, 3];
+  salvar();
+  empurrarRec(ids[v.indice], "nao_encontrado", segundos, 3);
+  atualizarRec();
+}
+
 function desfazerRec(v) {
   const marca = sessao.m[v.indice];
   delete sessao.m[v.indice];
@@ -1632,29 +1658,108 @@ function atualizarRec() {
     progresso.append(el("div", "sub", [avarias ? quantos(avarias, "avariado", "avariados") : "", sobras ? quantos(sobras, "sobra", "sobras") : ""].filter(Boolean).join(" · ")));
   }
   faltando.innerHTML = "";
-  const grupos = new Map();
+  const abas = { a: [], f: [], n: [] };
+  volumes.forEach((v) => abas[chegou(v.indice) ? "f" : naoVeio(v.indice) ? "n" : "a"].push(v));
+  const linhaDasAbas = el("div", "abas");
+  [["a", "A conferir"], ["f", "Conferidos"], ["n", "Não veio"]].forEach(([chave, nome]) => {
+    const aba = botao(`aba aba-${chave}${chave === abaRec ? " aberta" : ""}`, "", () => { abaRec = chave; listaCheia = false; atualizarRec(); });
+    aba.append(el("b", "", String(abas[chave].length)), el("span", "", nome));
+    linhaDasAbas.append(aba);
+  });
+  faltando.append(linhaDasAbas);
+  if (abaRec === "a") return listaAConferir(faltando, abas.a);
+  listaDeMarcados(faltando, abas[abaRec], abaRec);
+}
+
+const COMO_FOI = { 1: "câmera", 2: "digitado", 3: "manual" };
+
+// Quem marcou e quando: a minha marca ou a de outra pessoa.
+function quemMarcou(v) {
+  const minha = sessao.m[v.indice], dele = outrosRec[v.indice];
+  const usar = abaRec === "f" ? (marcaChegou(minha) ? minha : null) : (minha && minha[0] === "N" ? minha : null);
+  if (usar) return { minha: true, marca: usar[0], quando: sessao.i + usar[1], quem: sessao.n, como: COMO_FOI[usar[3]] || "" };
+  return { minha: false, marca: dele ? dele[0] : "", quando: dele ? dele[1] : 0, quem: dele ? dele[2] : "", como: "" };
+}
+
+// A conferir: por documento e orçamento, e cada produto numa moldura com uma linha por volume ("vol 2/3 · 1 de 4"),
+// igual à separação. Conferir e Não veio valem para a próxima caixa daquele volume.
+function listaAConferir(lugar, pendentes) {
+  if (!pendentes.length) {
+    lugar.append(el("div", "caixa vazia pronta", volumes.some((v) => naoVeio(v.indice)) ? "Nada para conferir. Veja a aba Não veio." : "Tudo conferido."));
+    return;
+  }
+  const produtos = new Map();
   volumes.forEach((v) => {
-    const chave = v.descricao + "|" + v.volume + "|" + v.volumes;
-    const g = grupos.get(chave) || { v, total: 0, feitos: 0, faltam: [] };
-    g.total += 1;
-    if (chegou(v.indice)) g.feitos += 1; else g.faltam.push(v);
-    grupos.set(chave, g);
+    const grupo = [v.parada, v.orcamento, v.cd].join("|");
+    const chave = grupo + "|" + chaveDoProduto(v);
+    const p = produtos.get(chave) || { v, grupo, porVolume: new Map() };
+    const linha = p.porVolume.get(v.volume) || { total: 0, feitos: 0, caixas: [] };
+    linha.total += 1;
+    if (chegou(v.indice)) linha.feitos += 1;
+    linha.caixas.push(v);
+    p.porVolume.set(v.volume, linha);
+    produtos.set(chave, p);
   });
-  const pendentes = [...grupos.values()].filter((g) => g.faltam.length);
-  faltando.append(el("div", "rotulo", pendentes.length ? "Faltando" : "Nada faltando"));
-  (listaCheia ? pendentes : pendentes.slice(0, 4)).forEach((g) => {
-    const linha = el("div", "rc-falta");
-    linha.append(el("span", "", nomeDoVolume(g.v)), el("b", "", `${g.feitos} de ${g.total}`),
-      botao("btn", "conferir", () => {
-        const proximo = proximoDoProduto(g.faltam);
-        if (!proximo) return;
-        conferirRec(proximo, 3);
-        mostrarConferido(proximo, true);
-      }));
-    faltando.append(linha);
+  const comPendencia = [...produtos.values()].filter((p) => [...p.porVolume.values()].some((l) => l.caixas.some((c) => !chegou(c.indice) && !naoVeio(c.indice))));
+  const mostrar = listaCheia ? comPendencia : comPendencia.slice(0, 6);
+  let grupoAtual = "";
+  mostrar.forEach((p) => {
+    if (p.grupo !== grupoAtual) {
+      grupoAtual = p.grupo;
+      const titulo = [lugarDoVolume(p.v), p.v.orcamento ? `Orç. ${p.v.orcamento}` : ""].filter(Boolean).join(" · ");
+      const cabeca = el("div", "grupo rc-grupo");
+      cabeca.append(el("span", "", titulo), el("span", "rc-destino mini " + CLASSE_DO_DESTINO[p.v.cd], DESTINOS[p.v.cd].split(" · ")[0]));
+      lugar.append(cabeca);
+    }
+    const varios = Math.max(p.v.volumes, 1) > 1;
+    const bloco = el("div", varios ? "conjunto rc-produto" : "volume rc-produto");
+    if (varios) bloco.append(el("div", "faixa-conjunto", `1 produto em ${p.v.volumes} caixas`));
+    bloco.append(el("div", "nome", bonito(p.v.descricao)));
+    [...p.porVolume.entries()].sort((a, b) => a[0] - b[0]).forEach(([numero, l]) => {
+      const livres = l.caixas.filter((c) => !chegou(c.indice) && !naoVeio(c.indice));
+      const linha = el("div", "rc-vol");
+      const rotulo = varios ? `Vol ${numero}/${p.v.volumes}` : l.total > 1 ? `${l.total} caixas` : "1 caixa";
+      linha.append(el("span", "selo" + (varios ? " varios" : ""), rotulo), el("b", l.feitos === l.total ? "ok" : "", `${l.feitos} de ${l.total}`));
+      if (livres.length) {
+        const proximo = proximoDoProduto(livres);
+        const acoes = el("div", "acoes");
+        acoes.append(botao("btn verde", "Conferir", () => { conferirRec(proximo, 3); mostrarConferido(proximo, true); }),
+          botao("btn nao", "Não veio", () => naoVeioRec(proximo)));
+        linha.append(acoes);
+      }
+      bloco.append(linha);
+    });
+    lugar.append(bloco);
   });
-  if (pendentes.length > 4) {
-    faltando.append(botao("trocar", listaCheia ? "ver menos" : `+ ${pendentes.length - 4} itens · ver lista`, () => { listaCheia = !listaCheia; atualizarRec(); }));
+  if (comPendencia.length > 6) {
+    lugar.append(botao("trocar", listaCheia ? "ver menos" : `+ ${comPendencia.length - 6} produtos · ver todos`, () => { listaCheia = !listaCheia; atualizarRec(); }));
+  }
+}
+
+// Conferidos e Não veio: caixa por caixa, a mais recente no topo, com quem marcou. Desfazer só na minha marca.
+function listaDeMarcados(lugar, lista, aba) {
+  if (!lista.length) {
+    lugar.append(el("div", "caixa vazia", aba === "f" ? "Nenhuma caixa conferida ainda." : "Nenhuma caixa marcada como não veio."));
+    return;
+  }
+  const comQuem = lista.map((v) => ({ v, q: quemMarcou(v) })).sort((a, b) => b.q.quando - a.q.quando);
+  (listaCheia ? comQuem : comQuem.slice(0, 30)).forEach(({ v, q }) => {
+    const avaria = q.marca === "A";
+    const cartao = el("div", "volume rc-marcado " + (aba === "f" ? (avaria ? "faltou" : "conferido") : "faltou"));
+    cartao.append(el("div", "nome", nomeDoVolume(v)),
+      el("div", "sub", [lugarDoVolume(v), v.orcamento ? `orç. ${v.orcamento}` : "", DESTINOS[v.cd].split(" · ")[0]].filter(Boolean).join(" · ")));
+    const texto = aba === "f"
+      ? `${avaria ? "✓ chegou com avaria" : "✓ conferido"} · ${q.quem} · ${hora(q.quando)}${q.como ? " · " + q.como : ""}`
+      : `Não veio · ${q.quem} · ${hora(q.quando)}`;
+    cartao.append(el("div", "situacao", texto));
+    const acoes = el("div", "acoes-rc");
+    if (aba === "n") acoes.append(botao("btn verde", "Chegou · conferir", () => { conferirRec(v, 3); mostrarConferido(v, true); }));
+    if (q.minha) acoes.append(botao("btn", "Desfazer", () => desfazerRec(v)));
+    if (acoes.childNodes.length) cartao.append(acoes);
+    lugar.append(cartao);
+  });
+  if (comQuem.length > 30) {
+    lugar.append(botao("trocar", listaCheia ? "ver menos" : `+ ${comQuem.length - 30} caixas · ver todas`, () => { listaCheia = !listaCheia; atualizarRec(); }));
   }
 }
 
@@ -1851,8 +1956,13 @@ async function buscarAndamentoRec() {
     if (!antes || Date.parse(l.conferido_em) >= Date.parse(antes.conferido_em)) ultimas.set(chave, l);
   });
   outrosRec = {};
+  const LETRA = { ok: "C", avariado: "A", nao_encontrado: "N" };
   ultimas.forEach((l) => {
-    if (l.situacao === "ok" || l.situacao === "avariado") outrosRec[posicao.get(l.volume_id)] = [l.situacao === "ok" ? "C" : "A", Date.parse(l.conferido_em) / 1000, l.pessoa];
+    const letra = LETRA[l.situacao];
+    if (!letra) return;
+    const i = posicao.get(l.volume_id), antes = outrosRec[i];
+    if (antes && marcaChegou(antes) && letra === "N") return;
+    outrosRec[i] = [letra, Date.parse(l.conferido_em) / 1000, l.pessoa];
   });
   atualizarRec();
 }
