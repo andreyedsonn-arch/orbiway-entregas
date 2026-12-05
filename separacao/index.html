@@ -225,6 +225,26 @@
   .rc-falta b { color: var(--amarelo); white-space: nowrap; }
   .rc-falta .btn { width: auto; min-height: 32px; padding: 3px 12px; font-size: .8rem; }
   .rc-falta > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .so-acompanha .so-esconde { display: none !important; }
+  .so-faixa { display: flex; align-items: center; gap: 8px; background: #0F1A33; border: 1px solid #2A4A8C; color: #9DB8F2;
+    border-radius: 12px; padding: 10px 14px; margin: 10px 0 4px; font-size: .92rem; }
+  .nomes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .nome-bt { background: #0A0A0B; border: 1px solid var(--linha); border-radius: 12px; color: var(--texto); padding: 14px 4px;
+    font-weight: 700; font-size: .95rem; cursor: pointer; }
+  .nome-bt.ultimo { border-color: var(--amarelo); background: #1D1A06; }
+  .so-bt { width: 100%; margin-top: 14px; padding: 14px; background: none; border: 1px dashed var(--linha); border-radius: 12px;
+    color: var(--suave); font-size: .95rem; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; }
+  .fora-da-lista { margin-top: 10px; }
+  .nome-escolhido { display: flex; align-items: center; justify-content: space-between; border: 1px solid var(--amarelo);
+    background: #1D1A06; border-radius: 12px; padding: 14px 16px; margin-top: 10px; }
+  .nome-escolhido.ok { border-color: var(--verde); background: #0B1A12; }
+  .nome-escolhido b { font-family: var(--titulo); font-size: 1.1rem; }
+  .pin-casas { display: flex; justify-content: center; gap: 12px; margin: 8px 0 14px; }
+  .casa { width: 52px; height: 52px; border: 2px solid var(--linha); border-radius: 12px; display: flex; align-items: center;
+    justify-content: center; font-size: 1.6rem; color: var(--texto); }
+  .casa.cheia { border-color: var(--amarelo); }
+  .casa.vez { border-color: #4A4B55; }
+  .pin-aviso { text-align: center; color: var(--laranja); font-weight: 700; margin: 4px 0 8px; }
   .rc-digitando { position: fixed; inset: 0; z-index: 20; background: var(--bg); display: flex; flex-direction: column; }
   .rc-digitando header { padding: calc(14px + env(safe-area-inset-top)) 18px 10px; background: var(--topo);
     border-bottom: 3px solid var(--amarelo); display: flex; justify-content: space-between; align-items: center; }
@@ -392,7 +412,9 @@ function textoDoTopo(papel, parte, total, feitos, naoMarcados) {
   const nomes = { LB: "linha branca", EP: "eletroportáteis", MO: "móveis e demais" };
   const falta = total - feitos;
   const resto = falta ? `${falta === 1 ? "falta" : "faltam"} ${falta}` : "nada faltando";
-  const progresso = `${papel === "C" ? "Carregamento" : "Separação " + nomes[parte]} ${feitos}/${total} — ${resto}`;
+  // Quem só acompanha não tem parte: vê a rota inteira.
+  const progresso = papel !== "C" && !nomes[parte] ? `${feitos} de ${total} ${total === 1 ? "volume" : "volumes"} — ${resto}`
+    : `${papel === "C" ? "Carregamento" : "Separação " + nomes[parte]} ${feitos}/${total} — ${resto}`;
   const um = papel === "C" ? "não carregado" : "não encontrado";
   const varios = papel === "C" ? "não carregados" : "não encontrados";
   return [progresso, naoMarcados ? `${naoMarcados} ${naoMarcados === 1 ? um : varios}` : ""];
@@ -432,6 +454,8 @@ function respostaDaNuvem(status, texto, situacao) {
   let resposta = "";
   try { resposta = JSON.parse(texto); } catch (e) { /* página de erro no lugar da resposta */ }
   if (status === 200 && resposta === "ok") return { sai: true, aviso: "" };
+  // PIN recusado: a gravação espera na fila até a pessoa digitar o PIN de novo.
+  if (status === 200 && (resposta === "pin_invalido" || resposta === "travado")) return { sai: false, aviso: "", pin: resposta };
   // Rede de depósito ou de hotel que devolve a própria página: não é resposta do tempo real.
   if (status === 200 && !AVISOS_DA_NUVEM[resposta]) return { sai: false, aviso: "" };
   // Desfazer recusado não preocupa ninguém: o resultado pelo WhatsApp já sai sem a marca.
@@ -525,10 +549,14 @@ function el(tag, classe, texto) {
   return no;
 }
 
+// Botões que marcam, desfazem ou terminam: somem para quem só acompanha (a página põe a classe so-acompanha no corpo).
+const BOTAO_DE_MARCAR = /(^|\s)(verde|nao|roxo|ler|desfazer|rc-digitar)(\s|$)/;
+const TEXTO_DE_MARCAR = /^(Desfazer|Avariado|Terminar descarga|Ver resumo|Tudo pronto)/;
 function botao(classe, texto, aoTocar) {
   const no = el("button", classe, texto);
   no.type = "button";
   no.onclick = aoTocar;
+  if (BOTAO_DE_MARCAR.test(classe) || TEXTO_DE_MARCAR.test(texto)) no.classList.add("so-esconde");
   return no;
 }
 
@@ -607,7 +635,13 @@ function iniciar(dados, codigo) {
   if (rota.m === "R") return iniciarRecebimento();
   const ultima = lembrar(`orbiway:sep:${rota.id}:ultima`);
   sessao = ultima ? lembrar(ultima) : null;
-  // Mesmo com conferência em andamento passa pela entrada: no mesmo celular pode ser outra pessoa.
+  // Com PIN, quem já entrou volta direto; sem PIN passa pela entrada: no mesmo celular pode ser outra pessoa.
+  if (exigePin()) {
+    sessaoSalvaValida().then((salva) => {
+      if (salva) { sessao = salva; abaAberta = "a"; telaLista(); } else { sessao = null; telaEntrada(); }
+    });
+    return;
+  }
   telaEntrada();
 }
 
@@ -623,6 +657,9 @@ const fraseDaOrdem = (rota, sessao, abas) => (rota.z !== "BREJO" && sessao.pa ==
 // ---------------------------------------------------------------------------
 const PAPEL_NA_NUVEM = { S: "separacao", C: "carregamento" };
 const PARTE_NA_NUVEM = { LB: "linha_branca", EP: "moveis_demais", MO: "moveis_demais", "": "todos" };
+const conferentesDoLink = () => (rota && Array.isArray(rota.cf) ? rota.cf : []);
+const exigePin = () => conferentesDoLink().length > 0;
+const soAcompanha = () => Boolean(sessao && sessao.so);
 let ids = [], linhasDaNuvem = [], avisoDaNuvem = "", enviando = false, relogio = null;
 let fila = lembrar("orbiway:fila") || [];
 
@@ -657,12 +694,18 @@ async function chamarNuvem(endereco, chave, funcao, corpo) {
   }
 }
 
+// Cada gravação leva o PIN de quem marcou, para a nuvem conferir. A fila guarda só até a nuvem aceitar.
+function empilhar(item) {
+  if (exigePin() && sessao && sessao.pin) item.c.p_pin = sessao.pin;
+  fila.push(item);
+}
+
 function enfileirar(v, situacao, segundos) {
   const rt = tempoReal();
-  if (!rt) return;
+  if (!rt || soAcompanha()) return;
   // A hora é a mesma que vai no resultado pelo WhatsApp: é assim que o Orbiway sabe que é a mesma conferência.
   const quando = new Date(Math.round((sessao.i + segundos) * 1000)).toISOString();
-  fila.push({ u: rt.u, k: rt.k, c: { p_link: rt.l, p_volume: ids[v.indice], p_papel: PAPEL_NA_NUVEM[sessao.pa],
+  empilhar({ u: rt.u, k: rt.k, c: { p_link: rt.l, p_volume: ids[v.indice], p_papel: PAPEL_NA_NUVEM[sessao.pa],
     p_parte: PARTE_NA_NUVEM[sessao.pt || ""], p_pessoa: sessao.n, p_aparelho: aparelho(), p_situacao: situacao,
     p_tentativas: 0, p_conferido_em: quando, p_doca: sessao.pa === "S" && sessao.dk ? sessao.dk : null } });
   guardar("orbiway:fila", fila);
@@ -674,6 +717,7 @@ function enfileirar(v, situacao, segundos) {
 // por código e caixa em cada abertura da câmera (o leitor roda a cada 150 ms), no máximo 60 por pessoa e rota.
 const MAX_LEITURAS = 60;
 function guardarLeitura(v, codigo, formato, vistos) {
+  if (soAcompanha()) return false;
   const lista = sessao.x || (sessao.x = []);
   const chave = v.indice + "|" + codigo;
   if (!codigo || vistos.has(chave) || lista.length >= MAX_LEITURAS) return false;
@@ -683,7 +727,7 @@ function guardarLeitura(v, codigo, formato, vistos) {
   salvar();
   const rt = tempoReal();
   if (rt) {
-    fila.push({ u: rt.u, k: rt.k, f: "registrar_leitura", c: { p_link: rt.l, p_volume: ids[v.indice],
+    empilhar({ u: rt.u, k: rt.k, f: "registrar_leitura", c: { p_link: rt.l, p_volume: ids[v.indice],
       p_codigo: codigo.slice(0, 60), p_formato: String(formato || "").slice(0, 20), p_pessoa: sessao.n,
       p_aparelho: aparelho(), p_papel: PAPEL_NA_NUVEM[sessao.pa],
       p_lido_em: new Date(Math.round((sessao.i + segundos) * 1000)).toISOString() } });
@@ -694,14 +738,20 @@ function guardarLeitura(v, codigo, formato, vistos) {
 }
 
 // Um envio de cada vez e na ordem: o desfazer nunca passa na frente da marca.
+let aguardandoPin = false;
 async function enviarFila() {
-  if (enviando || !fila.length || navigator.onLine === false) return;
+  if (enviando || aguardandoPin || !fila.length || navigator.onLine === false) return;
   enviando = true;
   try {
     while (fila.length) {
       const item = fila[0];
       const [status, texto] = await chamarNuvem(item.u, item.k, item.f || "registrar_conferencia", item.c);
       const decisao = respostaDaNuvem(status, texto, item.c.p_situacao);
+      if (decisao.pin) {
+        aguardandoPin = true;
+        pedirPinDeNovo(decisao.pin);
+        break;
+      }
       if (!decisao.sai) {
         if (item.c.p_tentativas !== undefined) item.c.p_tentativas = Math.min(99, item.c.p_tentativas + 1);
         guardar("orbiway:fila", fila);
@@ -789,6 +839,7 @@ const ICONE_LUPA = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" 
 // A lupa só aparece na lista de conferência.
 function cabecalho(marca, titulo, sub, entrada) {
   topo.innerHTML = "";
+  if (document.body) document.body.classList.toggle("so-acompanha", !entrada && soAcompanha());
   const faixa = el("div", "faixa-top");
   const logo = el("img", "logo");
   logo.alt = "";
@@ -817,9 +868,202 @@ function cabecalho(marca, titulo, sub, entrada) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Conferentes com PIN. O link novo leva a lista [nome, sal, impressão]: a impressão só serve para este link e o PIN
+// nunca viaja. Link sem a lista (gerado antes) segue com nome livre.
+// ---------------------------------------------------------------------------
+const VOLTAS_DO_PIN = 20000;
+const TENTATIVAS_DO_PIN = 5, MINUTOS_DA_TRAVA = 5;
+const ICONE_OLHO = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const chaveDoNome = (nome) => String(nome == null ? "" : nome).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+const emHex = (bytes) => Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
+
+async function impressaoDoPin(idDoLink, nome, pin, salEmHex) {
+  const sal = Uint8Array.from(salEmHex.match(/../g).map((h) => parseInt(h, 16)));
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveBits"]);
+  const hash = emHex(await crypto.subtle.deriveBits({ name: "PBKDF2", salt: sal, iterations: VOLTAS_DO_PIN, hash: "SHA-256" }, base, 256));
+  const dados = new TextEncoder().encode(`${idDoLink}|${chaveDoNome(nome)}|${hash}`);
+  return emHex(await crypto.subtle.digest("SHA-256", dados)).slice(0, 20);
+}
+
+// Erros seguidos neste aparelho: o quinto trava a entrada por alguns minutos.
+const chaveDaTrava = () => `orbiway:trava:${rota.id}`;
+function minutosDeTrava() {
+  const trava = lembrar(chaveDaTrava());
+  return trava && trava.ate > agora() ? Math.ceil((trava.ate - agora()) / 60) : 0;
+}
+function contarErroDePin() {
+  const trava = lembrar(chaveDaTrava()) || { erros: 0, ate: 0 };
+  trava.erros = trava.ate && trava.ate <= agora() ? 1 : trava.erros + 1;
+  if (trava.erros >= TENTATIVAS_DO_PIN) { trava.erros = 0; trava.ate = agora() + MINUTOS_DA_TRAVA * 60; }
+  guardar(chaveDaTrava(), trava);
+}
+const zerarErrosDePin = () => guardar(chaveDaTrava(), null);
+
+// "ok", "errado", "travado" ou "offline" (nome fora da lista e sem internet).
+async function verificarPin(nome, pin, pelaNuvem) {
+  const achou = conferentesDoLink().find(([n]) => chaveDoNome(n) === chaveDoNome(nome));
+  // PIN trocado depois do link: a lista do link está velha, vale o que a nuvem diz.
+  if (achou && !(pelaNuvem && tempoReal())) return (await impressaoDoPin(rota.id, achou[0], pin, achou[1])) === achou[2] ? "ok" : "errado";
+  const rt = tempoReal();
+  if (!rt) return "offline";
+  const [status, texto] = await chamarNuvem(rt.u, rt.k, "conferir_pin", { p_link: rt.l, p_nome: nome, p_pin: pin });
+  if (status === 0) return achou ? (await impressaoDoPin(rota.id, achou[0], pin, achou[1])) === achou[2] ? "ok" : "errado" : "offline";
+  let resposta = "";
+  try { resposta = JSON.parse(texto); } catch (e) { /* página de erro no lugar da resposta */ }
+  return resposta === "ok" ? "ok" : resposta === "travado" ? "travado" : "errado";
+}
+
+// Quatro casas e o teclado numérico. Chama aoCerto(pin) quando o PIN bate.
+function tecladoDoPin(destino, nome, aoCerto, pelaNuvem) {
+  let digitos = "", aviso = "", ocupado = false, soltar = null;
+  const desenhar = () => {
+    destino.innerHTML = "";
+    const casas = el("div", "pin-casas");
+    for (let i = 0; i < 4; i++) casas.append(el("span", "casa" + (i < digitos.length ? " cheia" : i === digitos.length ? " vez" : ""), i < digitos.length ? "•" : ""));
+    const espera = minutosDeTrava();
+    destino.append(el("div", "rotulo", `PIN de ${nome}`), casas);
+    if (espera) {
+      aviso = `Muitos erros. Tente de novo em ${espera} min.`;
+      // As teclas voltam sozinhas quando a trava acaba.
+      if (!soltar) soltar = setTimeout(() => { soltar = null; desenhar(); }, (espera * 60 + 1) * 1000);
+    }
+    if (aviso) destino.append(el("div", "pin-aviso", aviso));
+    const teclado = el("div", "teclado");
+    ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "✓"].forEach((t) => {
+      const tecla = botao("tecla", t, () => digitou(t));
+      tecla.disabled = Boolean(espera) || ocupado;
+      teclado.append(tecla);
+    });
+    destino.append(teclado);
+  };
+  const digitou = async (t) => {
+    aviso = "";
+    if (t === "⌫") digitos = digitos.slice(0, -1);
+    else if (t !== "✓" && digitos.length < 4) digitos += t;
+    if (digitos.length < 4) return desenhar();
+    ocupado = true;
+    desenhar();
+    const pin = digitos;
+    digitos = "";
+    const r = await verificarPin(nome, pin, pelaNuvem);
+    ocupado = false;
+    if (r === "ok") { zerarErrosDePin(); return aoCerto(pin); }
+    if (r === "offline") aviso = "Sem internet: este nome não está na lista deste link.";
+    else if (r === "travado") aviso = `Muitos erros. Tente de novo em ${MINUTOS_DA_TRAVA} min.`;
+    else { contarErroDePin(); aviso = "PIN errado."; }
+    desenhar();
+  };
+  desenhar();
+}
+
+// Nome e PIN: a grade de nomes (o último que entrou neste celular vem primeiro), depois o teclado. aoEntrar(nome, pin).
+// aoAcompanhar (opcional) é o botão que entra só olhando.
+function escolherConferente(destino, aoEntrar, aoAcompanhar, escolhido) {
+  const estado = { nome: escolhido || "", livre: false };
+  const ultimo = lembrar("orbiway:nome");
+  const nomes = conferentesDoLink().map(([n]) => n).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const i = nomes.findIndex((n) => chaveDoNome(n) === chaveDoNome(ultimo));
+  if (i > 0) nomes.unshift(nomes.splice(i, 1)[0]);
+  const desenhar = () => {
+    destino.innerHTML = "";
+    if (estado.nome) {
+      const linha = el("div", "nome-escolhido");
+      linha.append(el("b", "", estado.nome), botao("trocar", "trocar", () => { estado.nome = ""; desenhar(); }));
+      destino.append(linha);
+      const teclado = el("div");
+      destino.append(teclado);
+      return tecladoDoPin(teclado, estado.nome.toUpperCase(), (pin) => aoEntrar(estado.nome, pin));
+    }
+    destino.append(el("div", "rotulo", "Quem está conferindo?"));
+    if (estado.livre) {
+      const campo = el("input", "campo");
+      campo.placeholder = "Digite seu nome";
+      campo.maxLength = 40;
+      const seguir = botao("btn amarelo", "Continuar", () => {
+        const nome = campo.value.trim().replace(/\s+/g, " ");
+        if (nome.length >= 2) { estado.nome = nome; estado.livre = false; desenhar(); }
+      });
+      destino.append(campo, seguir, botao("trocar", "voltar para a lista", () => { estado.livre = false; desenhar(); }));
+      return;
+    }
+    const grade = el("div", "nomes");
+    nomes.forEach((nome, k) => {
+      grade.append(botao("nome-bt" + (k === 0 && i >= 0 ? " ultimo" : ""), nome, () => { estado.nome = nome; desenhar(); }));
+    });
+    destino.append(grade);
+    // Nome cadastrado depois do link: só com internet, o PIN é conferido na nuvem.
+    if (tempoReal()) destino.append(botao("trocar fora-da-lista", "meu nome não está na lista", () => { estado.livre = true; desenhar(); }));
+    if (aoAcompanhar) {
+      const so = botao("so-bt", "", aoAcompanhar);
+      so.innerHTML = ICONE_OLHO;
+      so.append(" Só acompanhar");
+      destino.append(so);
+    }
+  };
+  desenhar();
+}
+
+// Entrada de quem não tem PIN: vê tudo e não marca nada.
+function entrarSoAcompanhando(pa, pt) {
+  sessao = { pa: pa || "S", pt: pt || "", n: "", so: true, i: Math.floor(agora()), m: {}, x: [] };
+  salvar();
+  return sessao;
+}
+
+// Sair para trocar de pessoa: o PIN sai do aparelho e a próxima entrada pede de novo.
+function sairDaSessao() {
+  if (sessao) { delete sessao.pin; salvar(); }
+  guardar(`orbiway:sep:${rota.id}:ultima`, null);
+  return sessao;
+}
+
+// Sessão salva com PIN (ou só acompanhando) volta direto; o PIN é conferido de novo contra a lista do link.
+async function sessaoSalvaValida() {
+  if (!exigePin()) return null;
+  const ultima = lembrar(`orbiway:sep:${rota.id}:ultima`);
+  const salva = ultima ? lembrar(ultima) : null;
+  if (!salva) return null;
+  if (salva.so) return salva;
+  if (!salva.pin || !salva.n) return null;
+  return (await verificarPin(salva.n, salva.pin)) === "ok" ? salva : null;
+}
+
+function faixaDeAcompanhar() {
+  const faixa = el("div", "so-faixa");
+  faixa.innerHTML = ICONE_OLHO;
+  faixa.append(" Só acompanhando · sem marcar nada");
+  return faixa;
+}
+// A nuvem recusou o PIN (trocado ou travado): pede de novo sem perder o que está na fila.
+function pedirPinDeNovo(motivo) {
+  // Só quem está marcando pode digitar o PIN; para quem só acompanha não há o que pedir.
+  if (document.querySelector(".pin-de-novo") || !sessao || soAcompanha() || !sessao.n) { aguardandoPin = false; return; }
+  const fundo = el("div", "rc-digitando pin-de-novo");
+  const cabeca = el("header");
+  cabeca.append(el("div", "marca", sessao.n), botao("trocar", "Fechar", () => { aguardandoPin = false; fundo.remove(); }));
+  const corpo = el("div", "rolagem");
+  corpo.append(el("div", "pin-aviso", motivo === "travado" ? "Entrada travada por alguns minutos. Espere e digite o PIN." : "O PIN não confere."));
+  const teclado = el("div");
+  corpo.append(teclado);
+  fundo.append(cabeca, corpo);
+  document.body.append(fundo);
+  tecladoDoPin(teclado, sessao.n.toUpperCase(), (pin) => {
+    sessao.pin = pin;
+    salvar();
+    fila.forEach((item) => { if (item.c.p_pessoa === sessao.n) item.c.p_pin = pin; });
+    guardar("orbiway:fila", fila);
+    aguardandoPin = false;
+    fundo.remove();
+    enviarFila();
+  }, true);
+}
+// fim do bloco de PIN
+
 function telaEntrada() {
   naLista = false;
-  const escolha = { pa: sessao ? sessao.pa : "", pt: sessao ? sessao.pt : "", n: sessao ? sessao.n : lembrar("orbiway:nome") || "",
+  const escolha = { pa: sessao && !sessao.so ? sessao.pa : "", pt: sessao ? sessao.pt : "", n: sessao && !sessao.so ? sessao.n : lembrar("orbiway:nome") || "",
+                    ok: false, pin: "",
                     // Doca de outra rota não vem marcada: cada rota pede a escolha de novo.
                     dk: (sessao && sessao.dk) || 0 };
   const docas = Math.min(30, Math.max(1, Number(rota.dk) || 8));
@@ -835,6 +1079,7 @@ function telaEntrada() {
       // Mesmo nome, função e parte: continua de onde parou.
       sessao = lembrar(chaveSessao(nova)) || { ...nova, i: Math.floor(agora()), m: {} };
       if (sessao.pa === "S") sessao.dk = escolha.dk;
+      if (exigePin()) sessao.pin = escolha.pin;
       guardar("orbiway:nome", nome);
       salvar();
       abaAberta = "a";
@@ -842,7 +1087,7 @@ function telaEntrada() {
     });
     const liberar = () => {
       // O tempo real pede nome com 2 letras ou mais.
-      comecar.disabled = !(escolha.n.trim().length >= (tempoReal() ? 2 : 1) && escolha.pa
+      comecar.disabled = !((exigePin() ? escolha.ok : escolha.n.trim().length >= (tempoReal() ? 2 : 1)) && escolha.pa
         && (escolha.pa === "C" || (escolha.pt && escolha.dk)));
       const salva = !comecar.disabled && lembrar(chaveSessao({ pa: escolha.pa, pt: escolha.pa === "S" ? escolha.pt : "",
         n: escolha.n.trim().replace(/\s+/g, " ") }));
@@ -858,6 +1103,18 @@ function telaEntrada() {
       });
       return grade;
     };
+    if (exigePin()) {
+      const quem = el("div");
+      if (escolha.ok) {
+        const linha = el("div", "nome-escolhido ok");
+        linha.append(el("b", "", `✓ ${escolha.n}`), botao("trocar", "trocar", () => { escolha.ok = false; escolha.n = ""; escolha.pin = ""; desenhar(); }));
+        quem.append(linha);
+      } else {
+        escolherConferente(quem, (nome, pin) => { escolha.n = nome; escolha.pin = pin; escolha.ok = true; desenhar(); },
+          () => { entrarSoAcompanhando(escolha.pa, escolha.pa === "S" ? escolha.pt : ""); abaAberta = "a"; telaLista(); });
+      }
+      app.append(quem);
+    }
     app.append(el("div", "rotulo", "O que você vai fazer"),
       opcoes("pa", [["S", "Separação", "pode ter mais de uma pessoa"], ["C", "Carregamento", "uma pessoa"]]));
     if (escolha.pa === "S") {
@@ -882,14 +1139,15 @@ function telaEntrada() {
     resumo.append(`${quantos(rota.p.length, "pedido", "pedidos")} · ${quantos(itens, "item", "itens")} · `,
       el("b", "", quantos(volumes.length, "volume", "volumes")), el("br"),
       "Cada pessoa que separa abre o mesmo link no seu celular e confere o que pegou. O Orbiway junta tudo quando os resultados chegam.");
-    app.append(el("div", "rotulo", "Seu nome"), nome, resumo);
+    if (exigePin()) app.append(resumo);
+    else app.append(el("div", "rotulo", "Seu nome"), nome, resumo);
     rodape.append(comecar);
     liberar();
   };
   desenhar();
 }
 
-const visiveis = () => sessao.pa === "C" ? volumes : volumes.filter((v) => v.grupo === GRUPOS[sessao.pt]);
+const visiveis = () => sessao.pa === "C" || sessao.so ? volumes : volumes.filter((v) => v.grupo === GRUPOS[sessao.pt]);
 const faltaTexto = () => sessao.pa === "C" ? "não carregado" : "não encontrado";
 
 // a: falta fazer, na ordem da rota; f: feitos, o último no topo; n: não encontrados ou não carregados.
@@ -949,8 +1207,10 @@ function atualizarTopo() {
   const lista = visiveis();
   const abas = abasAgora();
   const feitos = abas.f.length;
-  cabecalho(`${PAPEIS[sessao.pa]}${sessao.pt ? " · " + PARTES[sessao.pt] : ""}${sessao.dk && sessao.pa === "S" ? " · Doca " + sessao.dk : ""} · ${sessao.n}`, nomeDaRota(),
+  cabecalho(soAcompanha() ? `${nomeDaRota()} · só acompanhando`
+    : `${PAPEIS[sessao.pa]}${sessao.pt ? " · " + PARTES[sessao.pt] : ""}${sessao.dk && sessao.pa === "S" ? " · Doca " + sessao.dk : ""} · ${sessao.n}`, nomeDaRota(),
     fraseDaOrdem(rota, sessao, abas));
+  if (soAcompanha()) topo.append(faixaDeAcompanhar());
   const contagem = el("div", "contagem");
   const [progresso, problema] = textoDoTopo(sessao.pa, sessao.pt, lista.length, feitos, abas.n.length);
   contagem.append(el("span", "parte", progresso), el("span", "falta", problema));
@@ -968,7 +1228,8 @@ function atualizarTopo() {
     aba.append(el("b", "", String(abas[chave].length)), el("span", "", NOMES_DAS_ABAS[sessao.pa][chave]));
     linhaDasAbas.append(aba);
   });
-  topo.append(contagem, barra, linhaDasAbas, botao("trocar", "Trocar de função ou de nome", telaEntrada), lugarDoEstado());
+  topo.append(contagem, barra, linhaDasAbas, botao("trocar", soAcompanha() ? "Sair" : "Trocar de função ou de nome",
+    () => { if (exigePin()) sairDaSessao(); telaEntrada(); }), lugarDoEstado());
   pintarEstado();
   pintarRodape(abas.a.length, abas.n.length);
 }
@@ -976,6 +1237,7 @@ function atualizarTopo() {
 function pintarRodape(pendentes, naoAchados) {
   rodape.className = "rodape";
   rodape.innerHTML = "";
+  if (soAcompanha()) return;
   const texto = pendentes ? `Ver resumo e enviar · ainda faltam ${pendentes}`
     : naoAchados ? "Ver resumo e enviar" : "Tudo pronto · ver resumo e enviar";
   rodape.append(botao("btn amarelo", texto, telaEnvio));
@@ -988,6 +1250,7 @@ function lugarDoEstado() {
 }
 
 function registrar(v, situacao, confirmada, porCodigo) {
+  if (soAcompanha()) return;
   const marca = [situacao, Math.max(0, Math.round((agora() - sessao.i) * 10) / 10), confirmada ? 1 : 0];
   // O quinto campo só existe na leitura pelo código; sem ele, a marca foi feita na tela.
   sessao.m[v.indice] = porCodigo ? [...marca, 1] : marca;
@@ -1196,6 +1459,7 @@ const podeLer = (v) => !!(rota.b || {})[v.codigo] && !!navigator.mediaDevices;
 
 // Câmera de uma caixa só: marca quando o código lido é o dela, e fecha. Outra caixa é avisada e nada é marcado.
 async function abrirCamera(v, cartao) {
+  if (soAcompanha()) return;
   const quadro = el("div", "camera");
   const video = el("video");
   video.muted = true;
@@ -1530,15 +1794,28 @@ function telaNomeRec() {
   app.innerHTML = "";
   rodape.className = "rodape";
   rodape.innerHTML = "";
-  const comecar = botao("btn amarelo", "Começar", () => {
-    const nome = escolha.n.trim().replace(/\s+/g, " ");
+  const entrar = (nome, pin) => {
     const nova = { pa: "R", pt: "", n: nome };
     sessao = lembrar(chaveSessao(nova)) || { ...nova, i: Math.floor(agora()), m: {}, x: [] };
+    if (pin) sessao.pin = pin;
     guardar("orbiway:nome", nome);
     salvar();
     if (sessao.f !== undefined) return telaResumoRec();
     telaConfRec();
-  });
+  };
+  if (exigePin()) {
+    const quem = el("div");
+    app.append(quem);
+    escolherConferente(quem, entrar, () => { entrarSoAcompanhando("R", ""); telaConfRec(); });
+    // Quem já entrou com PIN neste celular volta direto.
+    sessaoSalvaValida().then((salva) => {
+      if (!salva || !document.querySelector(".nomes")) return;
+      sessao = salva;
+      if (sessao.f !== undefined && !sessao.so) telaResumoRec(); else telaConfRec();
+    });
+    return;
+  }
+  const comecar = botao("btn amarelo", "Começar", () => entrar(escolha.n.trim().replace(/\s+/g, " ")));
   const liberar = () => {
     const nome = escolha.n.trim().replace(/\s+/g, " ");
     comecar.disabled = nome.length < (tempoReal() ? 2 : 1);
@@ -1567,8 +1844,9 @@ function pararCamera() {
 function telaConfRec() {
   naLista = false;
   telaRec = "conferencia";
-  cabecalho(`Recebimento · ${sessao.n}`, "Descarga em andamento", `Carga ${rota.r} · ${dataCurta(rota.d)}`);
-  topo.append(botao("trocar", "Trocar de nome", telaNomeRec), lugarDoEstado());
+  cabecalho(`Recebimento · ${soAcompanha() ? "só acompanhando" : sessao.n}`, "Descarga em andamento", `Carga ${rota.r} · ${dataCurta(rota.d)}`);
+  if (soAcompanha()) topo.append(faixaDeAcompanhar());
+  topo.append(botao("trocar", soAcompanha() ? "Sair" : "Trocar de nome", () => { if (exigePin()) sairDaSessao(); telaNomeRec(); }), lugarDoEstado());
   pintarEstado();
   app.innerHTML = "";
   const quadro = el("div", "rc-camera");
@@ -1577,17 +1855,18 @@ function telaConfRec() {
   video.setAttribute("playsinline", "");
   const mensagem = el("div", "rc-msg");
   mensagem.id = "rc-msg";
-  quadro.append(video, el("div", "rc-mira"), botao("rc-digitar", "⌨ Digitar código", telaDigitarRec), mensagem);
+  if (!soAcompanha()) quadro.append(video, el("div", "rc-mira"), botao("rc-digitar", "⌨ Digitar código", telaDigitarRec), mensagem);
   const cartao = el("div");
   cartao.id = "rc-cartao";
   const progresso = el("div");
   progresso.id = "rc-progresso";
   const faltando = el("div");
   faltando.id = "rc-faltando";
-  app.append(quadro, cartao, progresso, faltando);
+  if (!soAcompanha()) app.append(quadro);
+  app.append(cartao, progresso, faltando);
   rodape.className = "rodape";
   rodape.innerHTML = "";
-  rodape.append(botao("btn amarelo", "Terminar descarga", telaResumoRec));
+  if (!soAcompanha()) rodape.append(botao("btn amarelo", "Terminar descarga", telaResumoRec));
   atualizarRec();
   abrirCameraRec(video, mensagem);
   window.scrollTo(0, 0);
@@ -1599,6 +1878,7 @@ function dizerRec(texto) {
 }
 
 async function abrirCameraRec(video, mensagem) {
+  if (soAcompanha()) return;
   pararCamera();
   const camera = { ativa: true, fluxo: null, video };
   camRec = camera;
@@ -1656,6 +1936,7 @@ function tratarLeitura(bruto, formato, codigo) {
 }
 
 function conferirRec(v, como, avaria) {
+  if (soAcompanha()) return;
   const segundos = segundosAgora();
   sessao.m[v.indice] = [avaria ? "A" : "C", segundos, 0, como];
   salvar();
@@ -1665,6 +1946,7 @@ function conferirRec(v, como, avaria) {
 }
 
 function naoVeioRec(v) {
+  if (soAcompanha()) return;
   const segundos = segundosAgora();
   sessao.m[v.indice] = ["N", segundos, 0, 3];
   salvar();
@@ -1673,6 +1955,7 @@ function naoVeioRec(v) {
 }
 
 function desfazerRec(v) {
+  if (soAcompanha()) return;
   const marca = sessao.m[v.indice];
   delete sessao.m[v.indice];
   salvar();
@@ -1684,7 +1967,7 @@ function empurrarRec(volumeId, situacao, segundos, como) {
   const rt = tempoReal();
   if (!rt) return;
   const quando = new Date(Math.round((sessao.i + segundos) * 1000)).toISOString();
-  fila.push({ u: rt.u, k: rt.k, c: { p_link: rt.l, p_volume: volumeId, p_papel: "recebimento",
+  empilhar({ u: rt.u, k: rt.k, c: { p_link: rt.l, p_volume: volumeId, p_papel: "recebimento",
     p_parte: PARTE_DO_COMO[como] || "todos", p_pessoa: sessao.n, p_aparelho: aparelho(), p_situacao: situacao,
     p_tentativas: 0, p_conferido_em: quando, p_doca: null } });
   guardar("orbiway:fila", fila);
@@ -1694,6 +1977,7 @@ function empurrarRec(volumeId, situacao, segundos, como) {
 
 // Código que não é de nenhum produto da carga: sobra. Uma vez por código, no máximo 60 por pessoa.
 function guardarSobra(codigo, formato) {
+  if (soAcompanha()) return;
   const lista = sessao.x || (sessao.x = []);
   const novo = codigo && !lista.some((x) => x[0] === codigo.slice(0, 60)) && lista.length < MAX_LEITURAS;
   if (novo) {
@@ -1702,7 +1986,7 @@ function guardarSobra(codigo, formato) {
     salvar();
     const rt = tempoReal();
     if (rt) {
-      fila.push({ u: rt.u, k: rt.k, f: "registrar_leitura", c: { p_link: rt.l, p_volume: "sobra",
+      empilhar({ u: rt.u, k: rt.k, f: "registrar_leitura", c: { p_link: rt.l, p_volume: "sobra",
         p_codigo: codigo.slice(0, 60), p_formato: String(formato || "").slice(0, 20), p_pessoa: sessao.n,
         p_aparelho: aparelho(), p_papel: "recebimento", p_lido_em: new Date(Math.round((sessao.i + segundos) * 1000)).toISOString() } });
       guardar("orbiway:fila", fila);
