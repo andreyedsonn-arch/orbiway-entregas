@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#0A0B0F">
+<meta name="theme-color" content="#000000">
 <title>Orbiway · Separação e carregamento</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg: #050506; --topo: #0D0F14; --card: #101115; --linha: #2A2D36; --texto: #F5F7FB; --suave: #9AA1B2;
+    --bg: #000; --topo: #000; --card: #0A0A0B; --linha: #26272D; --texto: #F5F7FB; --suave: #9AA1B2;
     --amarelo: #FFD400; --verde: #2FD27A; --verde-borda: #1D5C38; --laranja: #FF8A3D; --laranja-fundo: #1D1208;
     --titulo: "Oswald", "Arial Narrow", system-ui, sans-serif;
   }
@@ -20,8 +20,22 @@
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
   button, input { font: inherit; }
   .oculto { display: none !important; }
-  .topo { position: sticky; top: 0; z-index: 5; background: var(--topo); border-bottom: 3px solid var(--amarelo);
-    padding: calc(14px + env(safe-area-inset-top)) 18px 12px; }
+  .topo { position: sticky; top: 0; z-index: 5; background: var(--topo); border-bottom: 1px solid var(--linha);
+    padding: calc(10px + env(safe-area-inset-top)) 14px 12px; }
+  .faixa-top { display: flex; align-items: center; gap: 12px; background: linear-gradient(180deg, #FFD400, #F2B800);
+    color: #111; border-radius: 18px; padding: 9px 14px; }
+  .faixa-top .logo { width: 46px; height: auto; flex: none; }
+  .faixa-top .textos { flex: 1; min-width: 0; }
+  .faixa-top .marca { color: #3b3200; font-size: .68rem; letter-spacing: .16em; overflow-wrap: anywhere; }
+  .faixa-top h1 { color: #111; font-size: 1.25rem; margin: 0; }
+  .faixa-top .sub { color: #3b3200; margin-top: 1px; font-size: .82rem; }
+  .lupa { flex: none; width: 46px; height: 38px; border-radius: 12px; background: #111; border: 0; color: var(--amarelo);
+    display: grid; place-items: center; cursor: pointer; }
+  .apresenta { padding: 14px 4px 0; }
+  .apresenta h1 { color: var(--texto); }
+  .rodape-marca { max-width: 620px; margin: 0 auto; padding: 10px 18px 120px; display: flex; justify-content: center;
+    align-items: center; gap: 8px; color: var(--suave); font-size: .78rem; border-top: 1px solid var(--linha); }
+  .rodape-marca img { width: 18px; height: auto; }
   .dentro, main { max-width: 620px; margin: 0 auto; }
   .marca { font-family: var(--titulo); font-weight: 600; font-size: .76rem; letter-spacing: .3em; color: var(--amarelo);
     text-transform: uppercase; }
@@ -33,7 +47,7 @@
   .barra i { display: block; height: 100%; background: var(--verde); transition: width .25s ease; }
   .trocar { background: none; border: 0; color: var(--suave); text-decoration: underline; font-size: .82rem; padding: 6px 0 0;
     cursor: pointer; }
-  main { padding: 16px 18px 110px; }
+  main { padding: 16px 18px 16px; }
   .rotulo { font-family: var(--titulo); font-size: .74rem; letter-spacing: .18em; color: var(--suave); margin: 14px 0 8px;
     text-transform: uppercase; }
   .escolhas { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -86,15 +100,16 @@
   .volume.inteira { background: #FFF08A; border-color: #FFE54C; color: #111; }
   .volume.inteira .selos, .volume.inteira .situacao, .volume.inteira .trocar { color: #3b3200; }
   .volume.inteira .selo { border-color: #8f7d00; color: #111; }
-  .volume.conferido { border: 2px solid var(--verde); }
-  .volume.faltou { border: 2px solid var(--laranja); }
+  .volume { border-left: 4px solid var(--amarelo); }
+  .volume.conferido { border: 2px solid var(--verde); border-left-width: 4px; }
+  .volume.faltou { border: 2px solid var(--laranja); border-left-width: 4px; }
   .situacao { margin-top: 10px; font-size: .9rem; color: var(--verde); }
   .volume.faltou .situacao { color: var(--laranja); }
   .volume.inteira.conferido .situacao { color: #0f6b37; }
   .volume.inteira.faltou .situacao { color: #8a3a00; }
   .acoes { display: grid; grid-template-columns: 1.4fr 1fr; gap: 10px; margin-top: 12px; }
   .pergunta { margin-top: 12px; font-weight: 700; }
-  .btn { width: 100%; min-height: 48px; border: 1px solid var(--linha); border-radius: 12px; background: #1C1D23;
+  .btn { width: 100%; min-height: 48px; border: 1px solid var(--linha); border-radius: 12px; background: #111113;
     color: var(--texto); font-weight: 700; cursor: pointer; padding: 8px 10px; }
   .btn.amarelo { background: var(--amarelo); border-color: var(--amarelo); color: #111; }
   .btn.verde { background: #1F9D58; border-color: #1F9D58; color: #fff; }
@@ -104,7 +119,7 @@
   .btn + .btn { margin-top: 12px; }
   .acoes .btn + .btn { margin-top: 0; }
   .rodape { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 18px calc(12px + env(safe-area-inset-bottom));
-    background: rgba(5,5,6,.96); border-top: 1px solid var(--linha); }
+    background: rgba(0,0,0,.97); border-top: 1px solid var(--linha); }
   .rodape .btn { display: block; max-width: 620px; margin: 0 auto; }
   .erro { background: var(--card); border: 1px solid var(--laranja); border-radius: 16px; padding: 20px; margin-top: 20px; }
   textarea.campo { min-height: 100px; resize: vertical; margin: 12px 0; font-size: .86rem; }
@@ -131,7 +146,7 @@
   .contagem .parte { color: #FFF; font-weight: 700; flex-basis: 100%; }
   .contagem .falta { color: var(--laranja); }
   .abas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
-  .aba { border: 1px solid var(--linha); border-radius: 12px; background: #0B0C10; color: var(--suave); padding: 6px 4px 7px;
+  .aba { border: 1px solid var(--linha); border-radius: 12px; background: #070708; color: var(--suave); padding: 6px 4px 7px;
     cursor: pointer; font-family: var(--titulo); font-weight: 600; font-size: .78rem; letter-spacing: .05em; text-transform: uppercase;
     line-height: 1.15; }
   .aba b { display: block; font-size: 1.4rem; color: var(--texto); }
@@ -230,11 +245,51 @@
   .rc-bloco.suave { opacity: .7; }
   .rc-bloco .nome { font-weight: 700; overflow-wrap: anywhere; }
   .rc-bloco .btn { margin-top: 10px; }
+  .abas.rec4 { grid-template-columns: repeat(4, 1fr); }
+  .busca { position: fixed; inset: 0; z-index: 18; background: var(--bg); display: flex; flex-direction: column; }
+  .busca header { padding: calc(12px + env(safe-area-inset-top)) 18px 8px; display: flex; justify-content: space-between;
+    align-items: center; }
+  .busca-campo { margin: 0 14px; display: flex; align-items: center; gap: 10px; border: 2px solid var(--amarelo);
+    border-radius: 14px; background: #0B0B09; padding: 8px 12px; color: var(--texto); }
+  .busca-in { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--texto); font-size: 1.1rem;
+    font-weight: 700; }
+  .busca-x { background: none; border: 0; color: var(--suave); font-size: 1.1rem; cursor: pointer; padding: 4px; }
+  .busca-rolagem { flex: 1; overflow-y: auto; padding: 4px 14px 24px; }
+  .busca-res { background: var(--card); border: 1px solid var(--linha); border-left: 4px solid var(--amarelo);
+    border-radius: 14px; padding: 10px 14px; margin-bottom: 10px; }
+  .busca-res.f { border-left-color: var(--verde); }
+  .busca-res.n, .busca-res.s { border-left-color: var(--laranja); }
+  .busca-res.e { border-left-color: #A78BFA; }
+  .busca-res .nome { font-weight: 700; overflow-wrap: anywhere; }
+  .busca-res .meta { color: var(--suave); font-size: .84rem; margin-top: 2px; }
+  .busca-res mark { background: #5C4B00; color: #fff; border-radius: 4px; padding: 0 1px; }
+  .busca-linha { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+  .busca-selo { border-radius: 6px; padding: 2px 9px; font-family: var(--titulo); font-weight: 700; font-size: .74rem;
+    text-transform: uppercase; letter-spacing: .04em; background: var(--amarelo); color: #111; }
+  .busca-selo.f { background: var(--verde); }
+  .busca-selo.n, .busca-selo.s { background: var(--laranja); }
+  .busca-selo.e { background: #A78BFA; }
+  .busca-linha .btn { width: auto; min-height: 34px; padding: 3px 14px; font-size: .86rem; margin: 0; }
+  .aba-s b { color: #C4B5FD; }
+  .rc-cartao.ecom { border-color: #A78BFA; background: #14102A; }
+  .rc-cartao.ecom .tit { color: #C4B5FD; }
+  .rc-cand { border: 1px solid #3B2F6B; border-radius: 12px; padding: 8px 10px; margin: 8px 0 0; font-size: .9rem; }
+  .rc-cand small { display: block; color: var(--suave); font-size: .78rem; margin-top: 2px; }
+  .btn.roxo { background: #A78BFA; border-color: #A78BFA; color: #14102A; margin-top: 10px; }
+  .rc-sobra { border-left-color: var(--laranja); }
+  .rc-sobra.ecom { border-color: #A78BFA; }
+  .rc-sobra.pendente { border-color: var(--amarelo); }
+  .rc-sobra .situacao.ecom { color: #C4B5FD; }
+  .rc-sobra .situacao.sem { color: var(--laranja); }
+  .rc-sobra .rc-cand { margin-top: 10px; }
+  .rc-sobra .acoes-rc { display: flex; gap: 10px; margin-top: 10px; }
+  .rc-sobra .acoes-rc .btn { min-height: 38px; font-size: .86rem; margin: 0; }
 </style>
 </head>
 <body>
 <header class="topo"><div class="dentro" id="topo"><div class="marca">Orbiway · CD4</div></div></header>
 <main id="app"><div class="caixa">Carregando a rota...</div></main>
+<footer class="rodape-marca"><img src="logo.webp" alt="" onerror="this.remove()"><span>Armazém Paraíba · CD4</span></footer>
 <div class="rodape oculto" id="rodape"></div>
 
 <script>
@@ -543,6 +598,7 @@ function iniciar(dados, codigo) {
   rota = dados;
   if (codigo && location.hash !== "#s." + codigo) history.replaceState(null, "", "#s." + codigo);
   volumes = listarVolumes(rota.p);
+  ecomVols = rota.m === "R" ? listarEcom(rota.e || [], volumes.length) : [];
   const paradas = new Map();
   volumes.forEach((v) => paradas.set(v.descricao, (paradas.get(v.descricao) || new Set()).add(v.parada)));
   repetidos = new Map([...paradas].filter(([, s]) => s.size > 1).map(([d, s]) => [d, [...s].sort((a, b) => b - a)]));
@@ -673,6 +729,7 @@ async function buscarAndamento() {
     if (Array.isArray(linhas) && rota.rt === rt) linhasDaNuvem = linhas;
   } catch (e) { return; }
   outros = marcasDosOutros(linhasDaNuvem, PAPEL_NA_NUVEM[sessao.pa], sessao.n, ids);
+  if (buscaAtualizar) buscaAtualizar();
   // Câmera aberta ou "Sim, parada X" na tela: espera a próxima busca para não tirar o cartão da mão de ninguém.
   if (naLista && confirmando === null && !document.querySelector(".camera")
       && assinaturaDasAbas(abasAgora()) !== mostrada) {
@@ -715,7 +772,7 @@ function ligarTempoReal() {
   clearInterval(relogio);
   linhasDaNuvem = [];
   avisoDaNuvem = "";
-  ids = idsDosVolumes(rota.p);
+  ids = idsDosVolumes(rota.p).concat(rota.m === "R" ? idsDoEcom(rota.e || []) : []);
   outros = {};
   const rt = tempoReal();
   // O que sobrou na fila de outra rota é enviado mesmo que este link não tenha tempo real.
@@ -726,10 +783,38 @@ function ligarTempoReal() {
 
 window.addEventListener("online", () => { enviarFila(); buscarAndamento(); });
 
-function cabecalho(marca, titulo, sub) {
+const ICONE_LUPA = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>';
+
+// Topo amarelo com o logo. Na entrada o texto da tela vem logo abaixo; nas outras telas ele fica dentro da faixa.
+// A lupa só aparece na lista de conferência.
+function cabecalho(marca, titulo, sub, entrada) {
   topo.innerHTML = "";
-  topo.append(el("div", "marca", marca), el("h1", "", titulo));
-  if (sub) topo.append(el("div", "sub", sub));
+  const faixa = el("div", "faixa-top");
+  const logo = el("img", "logo");
+  logo.alt = "";
+  logo.onerror = () => logo.remove();
+  logo.src = "logo.webp";
+  const textos = el("div", "textos");
+  if (entrada) {
+    textos.append(el("h1", "", "Orbiway · CD4"), el("div", "sub", "Armazém Paraíba · Campina Grande"));
+  } else {
+    textos.append(el("div", "marca", marca), el("h1", "", titulo));
+    if (sub) textos.append(el("div", "sub", sub));
+  }
+  faixa.append(logo, textos);
+  if (!entrada && sessao && (naLista || telaRec === "conferencia")) {
+    const lupa = botao("lupa", "", abrirBusca);
+    lupa.innerHTML = ICONE_LUPA;
+    lupa.setAttribute("aria-label", "Buscar na lista");
+    faixa.append(lupa);
+  }
+  topo.append(faixa);
+  if (entrada) {
+    const apresenta = el("div", "apresenta");
+    apresenta.append(el("div", "marca", marca), el("h1", "", titulo));
+    if (sub) apresenta.append(el("div", "sub", sub));
+    topo.append(apresenta);
+  }
 }
 
 function telaEntrada() {
@@ -740,7 +825,7 @@ function telaEntrada() {
   const docas = Math.min(30, Math.max(1, Number(rota.dk) || 8));
   if (escolha.dk > docas) escolha.dk = 0;
   const desenhar = () => {
-    cabecalho("Orbiway · CD4", "Separação e carregamento", `${nomeDaRota()} · entrega ${dataCurta(rota.d)}`);
+    cabecalho("Separação e carregamento", nomeDaRota(), `entrega ${dataCurta(rota.d)}`, true);
     app.innerHTML = "";
     rodape.className = "rodape";
     rodape.innerHTML = "";
@@ -1307,6 +1392,34 @@ const ORDEM_DO_DESTINO = { EN: 0, VP: 1, ES: 2 };
 // Na nuvem a coluna "parte" leva como foi conferido: câmera, digitado ou manual.
 const PARTE_DO_COMO = { 1: "linha_branca", 2: "moveis_demais", 3: "todos" };
 let outrosRec = {}, camRec = null, telaRec = "", listaCheia = false, abaRec = "a";
+// E-commerce esperando chegar (rota.e): caixas depois das do romaneio, só para reconhecer a sobra. Não entram no total,
+// no progresso nem na falta. A posição delas na lista é a que a nuvem conhece ("E01-1/2").
+let ecomVols = [];
+
+function listarEcom(itens, base) {
+  const lista = [];
+  itens.forEach(([filial, orcamento, codigo, descricao, quantidade, porUnidade, dias, ocorrencia, venda], i) => {
+    for (let unidade = 1; unidade <= quantidade; unidade++) {
+      for (let volume = 1; volume <= Math.max(porUnidade, 1); volume++) {
+        lista.push({ indice: base + lista.length, item: i + 1, filial, orcamento, codigo, descricao, unidade, unidades: quantidade,
+                     volume, volumes: porUnidade, dias, ocorrencia, venda });
+      }
+    }
+  });
+  return lista;
+}
+
+function idsDoEcom(itens) {
+  const ids = [];
+  itens.forEach(([, , , , quantidade, porUnidade], i) => {
+    const numero = String(i + 1).padStart(2, "0");
+    const total = Math.max(porUnidade, 1);
+    for (let unidade = 1; unidade <= quantidade; unidade++) {
+      for (let volume = 1; volume <= total; volume++) ids.push(`E${numero}${quantidade > 1 ? "." + unidade : ""}-${volume}/${total}`);
+    }
+  });
+  return ids;
+}
 const vistosRec = new Map();
 let ultimaCaixaRec = 0;
 
@@ -1354,7 +1467,7 @@ function telaPreviaRec() {
   pararCamera();
   const resumos = rota.dc.map((_, i) => resumoDoDoc(i + 1));
   const orcamentos = new Set(volumes.filter((v) => v.orcamento).map((v) => v.filial + "|" + v.orcamento)).size;
-  cabecalho(`Recebimento · carga de ${dataCurta(rota.d)}`, "Confira se é esta carga", "");
+  cabecalho(`Recebimento · carga de ${dataCurta(rota.d)}`, "Confira se é esta carga", "", true);
   app.innerHTML = "";
   const totais = el("div", "rc-totais");
   [[rota.dc.length, "documentos"], [orcamentos, "orçamentos"], [volumes.length, "volumes"]].forEach(([n, texto]) => {
@@ -1413,7 +1526,7 @@ function telaNaoEstaCarga() {
 function telaNomeRec() {
   pararCamera();
   const escolha = { n: lembrar("orbiway:nome") || "" };
-  cabecalho(`Recebimento · carga de ${dataCurta(rota.d)}`, "Quem vai conferir", "");
+  cabecalho(`Recebimento · carga de ${dataCurta(rota.d)}`, "Quem vai conferir", "", true);
   app.innerHTML = "";
   rodape.className = "rodape";
   rodape.innerHTML = "";
@@ -1530,10 +1643,10 @@ function lerBruto(bruto, formato) {
 
 function tratarLeitura(bruto, formato, codigo) {
   const r = acharCaixas(volumes, rota.b || {}, bruto);
-  if (r.tipo === "desconhecido") {
+  if (!r.caixas.length) {
     // Etiqueta com vários códigos (série, transporte): só o número de produto vira sobra, e não logo após uma caixa lida.
     if (agora() - ultimaCaixaRec < 3 || !/^\d{12,17}$/.test(codigo)) return;
-    return naoEDestaCarga(codigo, formato);
+    return naoEDestaCarga(codigo, formato, bruto);
   }
   ultimaCaixaRec = agora();
   const proximo = proximoDoProduto(r.caixas);
@@ -1580,7 +1693,7 @@ function empurrarRec(volumeId, situacao, segundos, como) {
 }
 
 // Código que não é de nenhum produto da carga: sobra. Uma vez por código, no máximo 60 por pessoa.
-function naoEDestaCarga(codigo, formato) {
+function guardarSobra(codigo, formato) {
   const lista = sessao.x || (sessao.x = []);
   const novo = codigo && !lista.some((x) => x[0] === codigo.slice(0, 60)) && lista.length < MAX_LEITURAS;
   if (novo) {
@@ -1596,11 +1709,80 @@ function naoEDestaCarga(codigo, formato) {
       enviarFila();
     }
   }
+}
+
+function cartaoSobra(codigo) {
   const cartao = el("div", "rc-cartao sobra");
   cartao.append(el("div", "tit", "✕ Não é desta carga"),
     el("div", "", `Código ${codigo} · lido às ${hora(agora())} · fica como sobra`));
-  pintarCartao(cartao);
+  return cartao;
+}
+
+// Uma caixa de cada e-commerce esperando o produto do código lido, do mais antigo para o mais novo: a próxima que falta.
+function candidatosEcom(bruto) {
+  const porItem = new Map();
+  acharCaixas(ecomVols, rota.b || {}, bruto).caixas.filter((v) => !chegou(v.indice)).forEach((v) => {
+    if (!porItem.has(v.item)) porItem.set(v.item, v);
+  });
+  return [...porItem.values()];
+}
+
+const textoDoEcom = (v) => `${v.ocorrencia}${v.dias !== null && v.dias !== undefined ? ` há ${quantos(v.dias, "dia", "dias")}` : ""}`;
+
+function naoEDestaCarga(codigo, formato, bruto) {
+  guardarSobra(codigo, formato);
   if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
+  const achou = (sessao.z || {})[codigo] ? [] : candidatosEcom(bruto);
+  pintarCartao(achou.length ? cartaoEcom(codigo, achou) : cartaoSobra(codigo));
+}
+
+function cartaoEcom(codigo, achou) {
+  const cartao = el("div", "rc-cartao ecom");
+  cartao.append(el("div", "tit", "? Não é de nenhum romaneio"), el("div", "nome", bonito(achou[0].descricao)),
+    el("div", "", "Tem e-commerce esperando este produto:"));
+  achou.slice(0, 3).forEach((v) => {
+    const linha = el("div", "rc-cand");
+    linha.append(el("b", "", `Orç. ${v.orcamento}`), ` · ECOM · ${textoDoEcom(v)}`,
+      el("small", "", `Venda ${v.venda ? dataCurta(v.venda) : "—"} · ${quantos(Math.max(v.volumes, 1), "volume", "volumes")}`));
+    cartao.append(linha);
+  });
+  if (achou.length > 3) cartao.append(el("div", "sub", `+ ${achou.length - 3}`));
+  const aceitar = (v) => () => confirmarEcom(codigo, v);
+  cartao.append(botao("btn roxo", `É e-commerce · orç. ${achou[0].orcamento}`, aceitar(achou[0])));
+  const linha = el("div", "acoes-rc");
+  achou.slice(1, 3).forEach((v) => linha.append(botao("btn", `É o ${v.orcamento}`, aceitar(v))));
+  linha.append(botao("btn", "Não é e-commerce", () => negarEcom(codigo)));
+  cartao.append(linha);
+  return cartao;
+}
+
+// A confirmação confere o volume do e-commerce como qualquer outro (manual). Qual sobra ela resolveu fica só no celular.
+function confirmarEcom(codigo, v) {
+  const y = sessao.y || (sessao.y = {});
+  (y[codigo] || (y[codigo] = [])).push(v.indice);
+  conferirRec(v, 3);
+  salvar();
+  const cartao = el("div", "rc-cartao ecom");
+  cartao.append(el("div", "tit", "✓ E-commerce"), el("div", "nome", nomeDoVolume(v)),
+    el("div", "", `Orç. ${v.orcamento} · ${textoDoEcom(v)}`));
+  const acoes = el("div", "acoes-rc");
+  acoes.append(botao("btn", "Desfazer", () => desfazerEcom(codigo, v)));
+  cartao.append(acoes);
+  pintarCartao(cartao);
+}
+
+function desfazerEcom(codigo, v) {
+  sessao.y[codigo] = (sessao.y[codigo] || []).filter((i) => i !== v.indice);
+  desfazerRec(v);
+  salvar();
+  pintarCartao(el("div", "rc-cartao atencao", "Desfeito: voltou para as sobras."));
+}
+
+function negarEcom(codigo) {
+  (sessao.z || (sessao.z = {}))[codigo] = 1;
+  salvar();
+  pintarCartao(cartaoSobra(codigo));
+  atualizarRec();
 }
 
 function jaChegouTudo(caixas) {
@@ -1660,13 +1842,14 @@ function atualizarRec() {
   faltando.innerHTML = "";
   const abas = { a: [], f: [], n: [] };
   volumes.forEach((v) => abas[chegou(v.indice) ? "f" : naoVeio(v.indice) ? "n" : "a"].push(v));
-  const linhaDasAbas = el("div", "abas");
-  [["a", "A conferir"], ["f", "Conferidos"], ["n", "Não veio"]].forEach(([chave, nome]) => {
+  const linhaDasAbas = el("div", "abas rec4");
+  [["a", "A conferir"], ["f", "Conferidos"], ["n", "Não veio"], ["s", "Sobras"]].forEach(([chave, nome]) => {
     const aba = botao(`aba aba-${chave}${chave === abaRec ? " aberta" : ""}`, "", () => { abaRec = chave; listaCheia = false; atualizarRec(); });
-    aba.append(el("b", "", String(abas[chave].length)), el("span", "", nome));
+    aba.append(el("b", "", String(chave === "s" ? (sessao.x || []).length : abas[chave].length)), el("span", "", nome));
     linhaDasAbas.append(aba);
   });
   faltando.append(linhaDasAbas);
+  if (abaRec === "s") return listaDeSobras(faltando);
   if (abaRec === "a") return listaAConferir(faltando, abas.a);
   listaDeMarcados(faltando, abas[abaRec], abaRec);
 }
@@ -1736,6 +1919,38 @@ function listaAConferir(lugar, pendentes) {
   }
 }
 
+// Sobras: o que esta pessoa leu e não é de nenhum documento. Com e-commerce esperando o produto, dá para confirmar.
+function listaDeSobras(lugar) {
+  const lista = sessao.x || [];
+  if (!lista.length) {
+    lugar.append(el("div", "caixa vazia", "Nenhuma sobra ainda."));
+    return;
+  }
+  [...lista].reverse().forEach(([codigo, , segundos]) => {
+    const confirmadas = ((sessao.y || {})[codigo] || []).map((i) => ecomVols[i - volumes.length]).filter(Boolean);
+    const achou = (sessao.z || {})[codigo] ? [] : candidatosEcom(codigo);
+    const cartao = el("div", "volume rc-sobra" + (confirmadas.length ? " ecom" : achou.length ? " pendente" : " semecom"));
+    const nome = confirmadas.length ? bonito(confirmadas[0].descricao) : achou.length ? bonito(achou[0].descricao) : `Código ${codigo}`;
+    cartao.append(el("div", "nome", nome),
+      el("div", "sub", `lida ${hora(sessao.i + segundos)} · ${sessao.n}`));
+    confirmadas.forEach((v) => {
+      cartao.append(el("div", "situacao ecom", `✓ E-commerce · orç. ${v.orcamento}`),
+        botao("trocar", "Desfazer", () => { desfazerEcom(codigo, v); }));
+    });
+    if (!confirmadas.length && achou.length) {
+      const c = el("div", "rc-cand");
+      c.append(el("b", "", `Orç. ${achou[0].orcamento}`), ` · ECOM · ${textoDoEcom(achou[0])}`);
+      const acoes = el("div", "acoes-rc");
+      acoes.append(botao("btn roxo", "É e-commerce", () => confirmarEcom(codigo, achou[0])),
+        botao("btn", "Não é", () => negarEcom(codigo)));
+      cartao.append(c, acoes);
+    } else if (!confirmadas.length) {
+      cartao.append(el("div", "situacao sem", "Sobra sem e-commerce"));
+    }
+    lugar.append(cartao);
+  });
+}
+
 // Conferidos e Não veio: caixa por caixa, a mais recente no topo, com quem marcou. Desfazer só na minha marca.
 function listaDeMarcados(lugar, lista, aba) {
   if (!lista.length) {
@@ -1761,6 +1976,208 @@ function listaDeMarcados(lugar, lista, aba) {
   if (comQuem.length > 30) {
     lugar.append(botao("trocar", listaCheia ? "ver menos" : `+ ${comQuem.length - 30} caixas · ver todas`, () => { listaCheia = !listaCheia; atualizarRec(); }));
   }
+}
+
+// ---------------------------------------------------------------------------
+// Busca na lista (separação, carregamento e recebimento): descrição (pedaço da palavra, sem acento), código do produto,
+// orçamento, final do código de barras (4 números ou mais), parada e loja. Junta as abas e funciona sem internet.
+// ---------------------------------------------------------------------------
+let buscaAtualizar = null, buscaTexto = "", confirmandoBusca = null;
+const semAcento = (t) => String(t == null ? "" : t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+function realcar(no, texto, termo) {
+  const onde = termo ? semAcento(texto).indexOf(termo) : -1;
+  if (onde < 0) {
+    no.append(texto);
+    return no;
+  }
+  no.append(texto.slice(0, onde), el("mark", "", texto.slice(onde, onde + termo.length)), texto.slice(onde + termo.length));
+  return no;
+}
+
+const barrasDoProduto = (v) => Object.values((rota.b || {})[v.codigo] || {}).flat();
+
+// Por onde a caixa bateu com a busca (lista vazia: não bateu).
+function bateu(v, q, comParada) {
+  const por = [];
+  if (semAcento(v.descricao).includes(q)) por.push("nome");
+  if (v.orcamento && semAcento(v.orcamento).includes(q)) por.push("orcamento");
+  if (v.codigo && semAcento(v.codigo).includes(q)) por.push("codigo");
+  if (semAcento([v.loja, v.filial ? "loja " + v.filial : ""].join(" ")).includes(q)) por.push("loja");
+  if (comParada && /^\d{1,3}$/.test(q) && String(v.parada) === q) por.push("parada");
+  if (/^\d{4,}$/.test(q) && (barrasDoProduto(v).some((c) => c.endsWith(q)) || (typeof v.destaque === "string" && v.destaque.endsWith(q)))) por.push("barras");
+  return por;
+}
+
+function itensDaBusca() {
+  if (ehRecebimento()) return volumes.map((v) => ({ v, aba: chegou(v.indice) ? "f" : naoVeio(v.indice) ? "n" : "a" }));
+  const abas = abasAgora();
+  return ["a", "f", "n"].flatMap((k) => abas[k].map((v) => ({ v, aba: k }))).sort((x, y) => x.v.indice - y.v.indice);
+}
+
+// Quem marcou e quando: a minha marca ou a de outra pessoa, a que vale para a aba em que a caixa está.
+function marcaDaBusca(v, aba) {
+  const rec = ehRecebimento();
+  const minha = sessao.m[v.indice], dele = rec ? outrosRec[v.indice] : outros[v.indice];
+  const vale = (m) => Boolean(m) && (aba === "f" ? (rec ? marcaChegou(m) : m[0] === "C") : m[0] === "N");
+  if (vale(minha)) return { quem: sessao.n, quando: sessao.i + minha[1], minha: true, avaria: minha[0] === "A" };
+  if (vale(dele)) return { quem: dele[2], quando: dele[1], minha: false, avaria: dele[0] === "A" };
+  return null;
+}
+
+function seloDaBusca(aba, marca) {
+  const quem = marca ? ` · ${marca.quem} ${hora(marca.quando)}` : "";
+  if (ehRecebimento()) {
+    return aba === "a" ? "A conferir" : aba === "f" ? `${marca && marca.avaria ? "Chegou com avaria" : "✓ Conferido"}${quem}` : `Não veio${quem}`;
+  }
+  const c = sessao.pa === "C";
+  return aba === "a" ? (c ? "A carregar" : "A separar") : aba === "f" ? `✓ ${c ? "Carregado" : "Separado"}${quem}` : `${c ? "Não carregou" : "Não achou"}${quem}`;
+}
+
+// O mesmo botão que a caixa teria na aba, e as mesmas regras de cada modo.
+function acoesDaBusca(item, marca, refazer) {
+  const { v, aba } = item;
+  const rec = ehRecebimento();
+  const depois = () => {
+    confirmandoBusca = null;
+    if (!rec) {
+      atualizarTopo();
+      mostrada = assinaturaDasAbas(abasAgora());
+    }
+    refazer();
+  };
+  const marcarSep = (situacao, confirmada) => { registrar(v, situacao, confirmada, false); depois(); };
+  const acoes = [];
+  if (aba === "f") {
+    if (marca && marca.minha) {
+      acoes.push(botao("btn", "Desfazer", () => {
+        if (rec) desfazerRec(v);
+        else {
+          delete sessao.m[v.indice];
+          salvar();
+          enfileirar(v, "desfeito", segundosAgora());
+        }
+        depois();
+      }));
+    }
+    return acoes;
+  }
+  if (rec) {
+    acoes.push(botao("btn verde", aba === "n" ? "Chegou · conferir" : "Conferir", () => { conferirRec(v, 3); depois(); }));
+    if (aba === "a") acoes.push(botao("btn nao", "Não veio", () => { naoVeioRec(v); depois(); }));
+    return acoes;
+  }
+  if (confirmandoBusca === v.indice) {
+    return [botao("btn verde", `Sim, parada ${v.parada}`, () => marcarSep("C", true)),
+      botao("btn", "Voltar", () => { confirmandoBusca = null; refazer(); })];
+  }
+  acoes.push(botao("btn verde", aba === "n" ? "Achei · conferir" : "Conferir", () => {
+    if (!repetidos.has(v.descricao)) return marcarSep("C", false);
+    confirmandoBusca = v.indice;
+    refazer();
+  }));
+  if (aba === "a") acoes.push(botao("btn nao", sessao.pa === "C" ? "Não carregado" : "Não encontrado", () => marcarSep("N", false)));
+  return acoes;
+}
+
+function juntarPedacos(no, pedacos) {
+  pedacos.filter(Boolean).forEach((p, i) => {
+    if (i) no.append(" · ");
+    no.append(p);
+  });
+  return no;
+}
+
+function linhaDaBusca(item, q, refazer) {
+  const { v, aba } = item;
+  const rec = ehRecebimento();
+  const marca = aba === "a" ? null : marcaDaBusca(v, aba);
+  const cartao = el("div", `busca-res ${aba}`);
+  cartao.append(realcar(el("div", "nome"), rec ? nomeDoVolume(v) : nomeDaCaixa(v), q));
+  const caixas = v.volumes > 1 ? "" : "1 caixa";
+  const meta = juntarPedacos(el("div", "meta"), rec
+    ? [realcar(el("span"), lugarDoVolume(v), q), v.orcamento ? realcar(el("span"), `orç. ${v.orcamento}`, q) : "",
+       DESTINOS[v.cd].split(" · ")[0], caixas]
+    : [realcar(el("span"), `Parada ${v.parada}`, q), v.orcamento ? realcar(el("span"), `orç. ${v.orcamento}`, q) : "",
+       v.loja ? realcar(el("span"), v.loja, q) : "", caixas]);
+  const linha = el("div", "busca-linha");
+  linha.append(el("span", `busca-selo ${aba}`, seloDaBusca(aba, marca)), ...acoesDaBusca(item, marca, refazer));
+  cartao.append(meta, linha);
+  return cartao;
+}
+
+// Sobras do recebimento que batem com a busca: pelo código lido, pelo produto ou pelo orçamento confirmado.
+function sobrasDaBusca(q, refazer) {
+  if (!ehRecebimento()) return [];
+  const saida = [];
+  (sessao.x || []).forEach(([codigo, , segundos]) => {
+    const confirmadas = ((sessao.y || {})[codigo] || []).map((i) => ecomVols[i - volumes.length]).filter(Boolean);
+    const achou = candidatosEcom(codigo);
+    const produto = (confirmadas[0] || achou[0] || {}).descricao || "";
+    const nome = produto ? bonito(produto) : `Código ${codigo}`;
+    if (!(semAcento(nome).includes(q) || codigo.includes(q) || confirmadas.some((v) => semAcento(v.orcamento).includes(q)))) return;
+    const cartao = el("div", `busca-res ${confirmadas.length ? "e" : "s"}`);
+    const linha = el("div", "busca-linha");
+    linha.append(el("span", `busca-selo ${confirmadas.length ? "e" : "s"}`,
+      confirmadas.length ? `✓ E-commerce · orç. ${confirmadas[0].orcamento}` : "Sobra"));
+    cartao.append(realcar(el("div", "nome"), nome, q), el("div", "meta", `lida ${hora(sessao.i + segundos)} · ${sessao.n}`), linha);
+    saida.push(cartao);
+  });
+  return saida;
+}
+
+function abrirBusca() {
+  if (document.querySelector(".busca")) return;
+  const fundo = el("div", "busca");
+  const cabeca = el("header");
+  const rolagem = el("div", "busca-rolagem");
+  const caixa = el("div", "busca-campo");
+  const icone = el("span", "busca-icone");
+  icone.innerHTML = ICONE_LUPA;
+  const campo = el("input", "busca-in");
+  campo.type = "search";
+  campo.placeholder = "Produto, código, orçamento, parada ou loja";
+  campo.autocomplete = "off";
+  campo.value = buscaTexto;
+  const contagem = el("div", "rotulo");
+  const lista = el("div");
+
+  function fechar() {
+    fundo.remove();
+    buscaAtualizar = null;
+    confirmandoBusca = null;
+    if (ehRecebimento()) atualizarRec();
+    else if (naLista) telaLista(true);
+  }
+
+  function desenhar() {
+    buscaTexto = campo.value;
+    const q = semAcento(campo.value).trim().replace(/\s+/g, " ");
+    lista.innerHTML = "";
+    contagem.textContent = "";
+    if (!q) return;
+    const achados = itensDaBusca().filter((item) => bateu(item.v, q, !ehRecebimento()).length);
+    const sobras = sobrasDaBusca(q, desenhar);
+    const total = achados.length + sobras.length;
+    const orcamento = achados.find((item) => semAcento(item.v.orcamento) === q);
+    contagem.textContent = `${total} ${total === 1 ? "resultado" : "resultados"}${orcamento ? ` · orçamento ${orcamento.v.orcamento}` : ""}`;
+    achados.slice(0, 60).forEach((item) => lista.append(linhaDaBusca(item, q, desenhar)));
+    sobras.forEach((cartao) => lista.append(cartao));
+    if (achados.length > 60) lista.append(el("div", "sub", `e mais ${achados.length - 60}`));
+    if (!total) lista.append(el("div", "caixa vazia", "Nada encontrado."));
+  }
+
+  const limpar = botao("busca-x", "✕", () => { campo.value = ""; desenhar(); campo.focus(); });
+  limpar.setAttribute("aria-label", "Limpar a busca");
+  campo.oninput = desenhar;
+  caixa.append(icone, campo, limpar);
+  cabeca.append(el("div", "marca", "Buscar na lista"), botao("trocar", "Fechar", fechar));
+  rolagem.append(contagem, lista);
+  fundo.append(cabeca, caixa, rolagem);
+  document.body.append(fundo);
+  buscaAtualizar = desenhar;
+  desenhar();
+  campo.focus();
 }
 
 // ---------------------------------------------------------------------------
@@ -1859,10 +2276,12 @@ function telaDigitarRec() {
 // Terminar descarga: o que faltou, sobrou e chegou com avaria, e o resultado pelo WhatsApp como reserva.
 // ---------------------------------------------------------------------------
 function resumoDaDescarga() {
-  const marcas = volumes.filter((v) => sessao.m[v.indice]).map((v) => [v.indice, ...sessao.m[v.indice]]);
+  const marcas = [...volumes, ...ecomVols].filter((v) => sessao.m[v.indice]).map((v) => [v.indice, ...sessao.m[v.indice]]);
+  const sobras = sessao.x || [];
   return { marcas, faltaram: volumes.filter((v) => !chegou(v.indice)),
            avariados: volumes.filter((v) => sessao.m[v.indice] && sessao.m[v.indice][0] === "A"),
-           sobras: sessao.x || [] };
+           ecom: ecomVols.filter((v) => marcaChegou(sessao.m[v.indice])),
+           sobras, semConfirmar: sobras.filter((x) => !((sessao.y || {})[x[0]] || []).length) };
 }
 
 async function mensagemRec(r) {
@@ -1871,7 +2290,7 @@ async function mensagemRec(r) {
   const bytes = new TextEncoder().encode(JSON.stringify(pacote));
   const codigo = "ORR1." + bytesParaB64url(await passarPorStream(bytes, new CompressionStream("deflate")));
   return [`Orbiway: recebimento da carga ${rota.r} (${dataCurta(rota.d)})`, sessao.n,
-          `${r.marcas.length} de ${quantos(volumes.length, "volume", "volumes")} conferidos`, "", codigo].join("\n");
+          `${r.marcas.filter((m) => m[0] < volumes.length).length} de ${quantos(volumes.length, "volume", "volumes")} conferidos`, "", codigo].join("\n");
 }
 
 async function telaResumoRec() {
@@ -1886,7 +2305,7 @@ async function telaResumoRec() {
   app.innerHTML = "";
   const geral = el("div", "caixa");
   geral.append(el("b", "", `${volumes.length - r.faltaram.length} de ${quantos(volumes.length, "volume", "volumes")}`), " chegaram", el("br"),
-    `${quantos(r.faltaram.length, "faltou", "faltaram")} · ${quantos(r.sobras.length, "sobrou", "sobraram")} · ${quantos(r.avariados.length, "avariado", "avariados")}`);
+    `${quantos(r.faltaram.length, "faltou", "faltaram")} · ${quantos(r.semConfirmar.length, "sobrou", "sobraram")} · ${quantos(r.avariados.length, "avariado", "avariados")}`);
   app.append(geral);
   const lista = (titulo, linhas) => {
     if (!linhas.length) return;
@@ -1896,7 +2315,8 @@ async function telaResumoRec() {
   };
   const onde = (v) => `${nomeDoVolume(v)} · ${lugarDoVolume(v)}${v.orcamento ? " · orç. " + v.orcamento : ""}`;
   lista("Faltaram", r.faltaram.map(onde));
-  lista("Sobraram", r.sobras.map((x) => `Código ${x[0]}`));
+  lista("Sobraram", r.semConfirmar.map((x) => `Código ${x[0]}`));
+  lista("Chegaram do e-commerce", r.ecom.map((v) => `${nomeDoVolume(v)} · orç. ${v.orcamento}`));
   lista("Chegaram com avaria", r.avariados.map(onde));
   rodape.className = "rodape";
   rodape.innerHTML = "";
@@ -1965,6 +2385,7 @@ async function buscarAndamentoRec() {
     outrosRec[i] = [letra, Date.parse(l.conferido_em) / 1000, l.pessoa];
   });
   atualizarRec();
+  if (buscaAtualizar) buscaAtualizar();
 }
 
 function iniciarRecebimento() {

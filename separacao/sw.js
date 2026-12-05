@@ -1,8 +1,8 @@
 // Deixa a página abrir de novo sem internet. A rede vem primeiro: página publicada de novo chega na hora.
-const CACHE = "orbiway-separacao-v1";
+const CACHE = "orbiway-separacao-v2";
 
 self.addEventListener("install", (evento) => {
-  evento.waitUntil(caches.open(CACHE).then((c) => c.addAll(["./", "index.html"])).then(() => self.skipWaiting()));
+  evento.waitUntil(caches.open(CACHE).then((c) => c.addAll(["./", "index.html"]).then(() => c.add("logo.webp").catch(() => {}))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (evento) => evento.waitUntil(self.clients.claim()));
