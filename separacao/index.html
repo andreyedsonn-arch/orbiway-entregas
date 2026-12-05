@@ -153,6 +153,71 @@
   .vazia { color: var(--suave); text-align: center; }
   .vazia.pronta { color: var(--verde); border-color: var(--verde); font-weight: 700; }
   .vazia.pendente { color: #F7C7A0; border-color: var(--laranja); font-weight: 700; }
+  /* Recebimento: carga que chega no CD (link com m = "R"). */
+  .rc-totais { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--card); border: 1px solid var(--linha);
+    border-radius: 16px; padding: 12px 6px; text-align: center; }
+  .rc-totais b { display: block; font-family: var(--titulo); font-size: 2rem; color: var(--amarelo); line-height: 1.1; }
+  .rc-totais span { color: var(--suave); font-size: .8rem; }
+  .rc-doc { background: var(--card); border: 1px solid var(--linha); border-radius: 16px; padding: 14px 16px; margin-top: 12px; }
+  .rc-doc h2 { margin: 0; font-size: 1.08rem; }
+  .rc-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 6px; }
+  .rc-chip { border: 1px solid var(--linha); border-radius: 99px; padding: 3px 11px; font-size: .82rem; }
+  .rc-chip.en { color: var(--verde); border-color: var(--verde-borda); }
+  .rc-chip.vp { color: #C4B5FD; border-color: #5B3FA8; background: #1B1433; }
+  .rc-linha { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; font-size: .9rem;
+    border-bottom: 1px dashed var(--linha); }
+  .rc-linha:last-child { border-bottom: 0; }
+  .rc-linha span:last-child { color: var(--suave); white-space: nowrap; }
+  .rc-camera { position: relative; height: 40vh; min-height: 230px; background: #000; border-radius: 16px; overflow: hidden;
+    margin-bottom: 12px; }
+  .rc-camera video { width: 100%; height: 100%; object-fit: cover; }
+  .rc-mira { position: absolute; inset: 22% 12%; border: 3px solid var(--amarelo); border-radius: 14px; pointer-events: none; }
+  .rc-digitar { position: absolute; top: 10px; right: 10px; background: #0D0F14; border: 2px solid var(--amarelo);
+    color: var(--amarelo); border-radius: 12px; padding: 8px 12px; font-weight: 700; cursor: pointer; }
+  .rc-msg { position: absolute; left: 10px; right: 10px; bottom: 10px; font-size: .85rem; color: #fff;
+    background: rgba(0,0,0,.65); border-radius: 8px; padding: 6px 10px; }
+  .rc-msg:empty { display: none; }
+  .rc-cartao { border: 2px solid var(--verde); background: #0E2418; border-radius: 16px; padding: 14px 16px; margin-bottom: 12px;
+    line-height: 1.4; }
+  .rc-cartao.vempegar { border-color: #A78BFA; background: #1B1433; }
+  .rc-cartao.estoque { border-color: #8A90A0; background: #1A1C22; }
+  .rc-cartao.sobra { border-color: #FF5C4D; background: #2A1210; }
+  .rc-cartao.atencao { border-color: var(--amarelo); background: #2A2300; }
+  .rc-cartao.avaria { border-color: var(--laranja); background: var(--laranja-fundo); }
+  .rc-cartao .tit { font-family: var(--titulo); letter-spacing: .14em; font-size: .78rem; text-transform: uppercase; }
+  .rc-cartao .nome { font-weight: 700; font-size: 1.15rem; margin: 6px 0 4px; overflow-wrap: anywhere; }
+  .rc-cartao .acoes-rc { display: flex; gap: 10px; margin-top: 10px; }
+  .rc-cartao .acoes-rc .btn { min-height: 38px; font-size: .86rem; }
+  .rc-destino { display: inline-block; border-radius: 8px; padding: 5px 12px; font-family: var(--titulo); font-weight: 700;
+    letter-spacing: .06em; margin-top: 8px; }
+  .rc-destino.entrega { background: #1F9D58; color: #fff; }
+  .rc-destino.vempegar { background: #A78BFA; color: #1B1433; }
+  .rc-destino.estoque { background: #8A90A0; color: #111; }
+  .rc-falta { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px;
+    border: 1px solid var(--linha); border-radius: 12px; margin-bottom: 8px; background: #0B0C10; font-size: .93rem; }
+  .rc-falta b { color: var(--amarelo); white-space: nowrap; }
+  .rc-falta .btn { width: auto; min-height: 32px; padding: 3px 12px; font-size: .8rem; }
+  .rc-falta > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .rc-digitando { position: fixed; inset: 0; z-index: 20; background: var(--bg); display: flex; flex-direction: column; }
+  .rc-digitando header { padding: calc(14px + env(safe-area-inset-top)) 18px 10px; background: var(--topo);
+    border-bottom: 3px solid var(--amarelo); display: flex; justify-content: space-between; align-items: center; }
+  .rc-digitando .rolagem { flex: 1; overflow-y: auto; padding: 14px 18px; }
+  .rc-digitando .base { padding: 10px 18px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--linha); }
+  .digitos { display: flex; align-items: center; justify-content: space-between; border: 2px solid var(--amarelo);
+    border-radius: 16px; padding: 10px 18px; margin-bottom: 4px; }
+  .digitos b { font-family: var(--titulo); font-size: 2.3rem; letter-spacing: .4em; }
+  .digitos span { color: var(--suave); font-size: .8rem; }
+  .teclado { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+  .tecla { height: 50px; border-radius: 12px; background: #1C1D23; color: var(--texto); border: 1px solid var(--linha);
+    font-size: 1.35rem; font-weight: 700; cursor: pointer; }
+  .rc-orc { display: inline-block; border: 1px solid var(--linha); border-radius: 8px; padding: 4px 10px; margin: 4px 6px 0 0;
+    font-size: .86rem; }
+  .rc-orc.feito { text-decoration: line-through; opacity: .55; }
+  .rc-orc.proximo { background: var(--amarelo); border-color: var(--amarelo); color: #111; font-weight: 700; }
+  .rc-bloco { background: var(--card); border: 1px solid var(--linha); border-radius: 16px; padding: 12px 14px; margin-bottom: 10px; }
+  .rc-bloco.suave { opacity: .7; }
+  .rc-bloco .nome { font-weight: 700; overflow-wrap: anywhere; }
+  .rc-bloco .btn { margin-top: 10px; }
 </style>
 </head>
 <body>
@@ -471,6 +536,7 @@ function iniciar(dados, codigo) {
   repetidos = new Map([...paradas].filter(([, s]) => s.size > 1).map(([d, s]) => [d, [...s].sort((a, b) => b - a)]));
   if (temCodigos() && navigator.mediaDevices) prepararLeitor().catch(() => {});
   ligarTempoReal();
+  if (rota.m === "R") return iniciarRecebimento();
   const ultima = lembrar(`orbiway:sep:${rota.id}:ultima`);
   sessao = ultima ? lembrar(ultima) : null;
   // Mesmo com conferência em andamento passa pela entrada: no mesmo celular pode ser outra pessoa.
@@ -585,6 +651,7 @@ async function enviarFila() {
 }
 
 async function buscarAndamento() {
+  if (ehRecebimento()) return buscarAndamentoRec();
   const rt = tempoReal();
   if (!rt || !sessao || navigator.onLine === false || document.visibilityState === "hidden") return;
   const [status, texto] = await chamarNuvem(rt.u, rt.k, "andamento_da_rota", { p_link: rt.l });
@@ -1215,6 +1282,584 @@ function telaDeColagem(mensagem) {
   campo.oninput = tentar;
   caixa.append(campo, botao("btn amarelo", "Abrir a rota", tentar));
   app.append(caixa);
+}
+
+// ---------------------------------------------------------------------------
+// Recebimento: carga que chega no CD (link com m = "R"). A pessoa bipa a caixa e o celular diz o que é.
+// Cada parada do link é um documento (a posição dela é o número do documento); o "CD" de cada item é o destino
+// (EN entrega, VP vem pegar, ES estoque) e o "destaque" são os 4 últimos números do código de barras.
+// ---------------------------------------------------------------------------
+const DESTINOS = { EN: "ENTREGA", VP: "VEM PEGAR · SEPARAR PARA A LOJA", ES: "ESTOQUE" };
+const CLASSE_DO_DESTINO = { EN: "entrega", VP: "vempegar", ES: "estoque" };
+const ORDEM_DO_DESTINO = { EN: 0, VP: 1, ES: 2 };
+// Na nuvem a coluna "parte" leva como foi conferido: câmera, digitado ou manual.
+const PARTE_DO_COMO = { 1: "linha_branca", 2: "moveis_demais", 3: "todos" };
+let outrosRec = {}, camRec = null, telaRec = "", listaCheia = false;
+const vistosRec = new Map();
+let ultimaCaixaRec = 0;
+
+const ehRecebimento = () => Boolean(rota) && rota.m === "R";
+const chegou = (i) => Boolean(sessao.m[i] || outrosRec[i]);
+const tituloDoDoc = (v) => rota.dc[v.parada - 1][0];
+const lugarDoVolume = (v) => (v.cd === "ES" || !v.filial ? tituloDoDoc(v) : `Loja ${v.filial}`);
+const segundosAgora = () => Math.max(0, Math.round((agora() - sessao.i) * 10) / 10);
+
+// Descrição do romaneio vem em maiúsculas: fica "Refrigerador NR-BT58PV3XB Aco Escovado".
+function bonito(texto) {
+  return String(texto).toLowerCase().split(" ").map((p) => (/\d/.test(p) ? p.toUpperCase() : p.charAt(0).toUpperCase() + p.slice(1))).join(" ");
+}
+
+const nomeDoVolume = (v) => bonito(v.descricao) + (v.volumes > 1 ? ` · vol ${v.volume}/${v.volumes}` : "");
+const ordemDeLeitura = (a, b) => ORDEM_DO_DESTINO[a.cd] - ORDEM_DO_DESTINO[b.cd] || a.indice - b.indice;
+
+// Para onde vai a leitura de um produto: a próxima caixa que falta, entrega antes de vem pegar e estoque por último.
+function proximoDoProduto(caixas) {
+  return caixas.filter((v) => !chegou(v.indice)).sort(ordemDeLeitura)[0] || null;
+}
+
+function resumoDoDoc(numero) {
+  const doc = volumes.filter((v) => v.parada === numero);
+  const orc = (destino) => new Set(doc.filter((v) => v.cd === destino && v.orcamento).map((v) => v.orcamento)).size;
+  const porProduto = new Map();
+  doc.forEach((v) => {
+    const p = porProduto.get(v.descricao) || { nome: v.descricao, unidades: 0, volumes: 0, porUnidade: Math.max(v.volumes, 1) };
+    p.volumes += 1;
+    p.unidades += v.volume === 1 ? 1 : 0;
+    porProduto.set(v.descricao, p);
+  });
+  return { doc, orcamentos: new Set(doc.filter((v) => v.orcamento).map((v) => v.orcamento)).size,
+           entregas: orc("EN"), vemPegar: orc("VP"), produtos: [...porProduto.values()].sort((a, b) => b.volumes - a.volumes) };
+}
+
+function telaPreviaRec() {
+  naLista = false;
+  pararCamera();
+  const resumos = rota.dc.map((_, i) => resumoDoDoc(i + 1));
+  const orcamentos = new Set(volumes.filter((v) => v.orcamento).map((v) => v.filial + "|" + v.orcamento)).size;
+  cabecalho(`Recebimento · carga de ${dataCurta(rota.d)}`, "Confira se é esta carga", "");
+  app.innerHTML = "";
+  const totais = el("div", "rc-totais");
+  [[rota.dc.length, "documentos"], [orcamentos, "orçamentos"], [volumes.length, "volumes"]].forEach(([n, texto]) => {
+    const parte = el("div");
+    parte.append(el("b", "", String(n)), el("span", "", texto));
+    totais.append(parte);
+  });
+  app.append(totais);
+  rota.dc.forEach(([titulo, tipo, nf], i) => {
+    const r = resumos[i];
+    const cartao = el("div", "rc-doc");
+    cartao.append(el("h2", "", titulo));
+    const detalhe = [nf && nf !== "NF não informada" ? `NF ${nf}` : "", r.orcamentos ? quantos(r.orcamentos, "orçamento", "orçamentos") : "",
+                     `${quantos(r.produtos.reduce((s, p) => s + p.unidades, 0), "produto", "produtos")}`].filter(Boolean).join(" · ");
+    cartao.append(el("div", "sub", detalhe));
+    const chips = el("div", "rc-chips");
+    if (r.entregas) chips.append(el("span", "rc-chip en", `${r.entregas} entrega`));
+    if (r.vemPegar) chips.append(el("span", "rc-chip vp", `${r.vemPegar} vem pegar`));
+    chips.append(el("span", "rc-chip", quantos(r.doc.length, "volume", "volumes")));
+    cartao.append(chips);
+    const lista = el("div");
+    const desenhar = (todos) => {
+      lista.innerHTML = "";
+      (todos ? r.produtos : r.produtos.slice(0, 3)).forEach((p) => {
+        const linha = el("div", "rc-linha");
+        linha.append(el("span", "", bonito(p.nome)),
+          el("span", "", `${p.unidades} un${p.porUnidade > 1 ? ` · ${p.porUnidade} vol cada` : ""}`));
+        lista.append(linha);
+      });
+      if (r.produtos.length > 3) {
+        const mais = botao("trocar", todos ? "ver menos" : `+ ${r.produtos.length - 3} produtos · ver todos`, () => desenhar(!todos));
+        lista.append(mais);
+      }
+    };
+    desenhar(false);
+    cartao.append(lista);
+    app.append(cartao);
+  });
+  rodape.className = "rodape";
+  rodape.innerHTML = "";
+  rodape.append(botao("btn amarelo", "É esta carga · começar", telaNomeRec),
+    botao("btn", "Não é esta carga", telaNaoEstaCarga));
+  window.scrollTo(0, 0);
+}
+
+// Fecha sem gravar nada: nem nome, nem conferência.
+function telaNaoEstaCarga() {
+  cabecalho("Recebimento", "Carga não iniciada", "");
+  app.innerHTML = "";
+  app.append(el("div", "caixa", "Nada foi gravado. Peça o link certo ao CD."));
+  rodape.className = "rodape";
+  rodape.innerHTML = "";
+  rodape.append(botao("btn", "Voltar para a carga", telaPreviaRec));
+}
+
+function telaNomeRec() {
+  pararCamera();
+  const escolha = { n: lembrar("orbiway:nome") || "" };
+  cabecalho(`Recebimento · carga de ${dataCurta(rota.d)}`, "Quem vai conferir", "");
+  app.innerHTML = "";
+  rodape.className = "rodape";
+  rodape.innerHTML = "";
+  const comecar = botao("btn amarelo", "Começar", () => {
+    const nome = escolha.n.trim().replace(/\s+/g, " ");
+    const nova = { pa: "R", pt: "", n: nome };
+    sessao = lembrar(chaveSessao(nova)) || { ...nova, i: Math.floor(agora()), m: {}, x: [] };
+    guardar("orbiway:nome", nome);
+    salvar();
+    if (sessao.f !== undefined) return telaResumoRec();
+    telaConfRec();
+  });
+  const liberar = () => {
+    const nome = escolha.n.trim().replace(/\s+/g, " ");
+    comecar.disabled = nome.length < (tempoReal() ? 2 : 1);
+    comecar.textContent = !comecar.disabled && lembrar(chaveSessao({ pa: "R", pt: "", n: nome })) ? "Continuar de onde parou" : "Começar";
+  };
+  const campo = el("input", "campo");
+  campo.placeholder = "Digite seu nome";
+  campo.maxLength = 40;
+  campo.value = escolha.n;
+  campo.oninput = () => { escolha.n = campo.value; liberar(); };
+  app.append(el("div", "rotulo", "Seu nome"), campo);
+  rodape.append(comecar);
+  liberar();
+}
+
+// ---------------------------------------------------------------------------
+// Conferência: câmera aberta, cartão do último volume, progresso e lista do que falta.
+// ---------------------------------------------------------------------------
+function pararCamera() {
+  if (!camRec) return;
+  camRec.ativa = false;
+  if (camRec.fluxo) camRec.fluxo.getTracks().forEach((t) => t.stop());
+  camRec = null;
+}
+
+function telaConfRec() {
+  naLista = false;
+  telaRec = "conferencia";
+  cabecalho(`Recebimento · ${sessao.n}`, "Descarga em andamento", `Carga ${rota.r} · ${dataCurta(rota.d)}`);
+  topo.append(botao("trocar", "Trocar de nome", telaNomeRec), lugarDoEstado());
+  pintarEstado();
+  app.innerHTML = "";
+  const quadro = el("div", "rc-camera");
+  const video = el("video");
+  video.muted = true;
+  video.setAttribute("playsinline", "");
+  const mensagem = el("div", "rc-msg");
+  mensagem.id = "rc-msg";
+  quadro.append(video, el("div", "rc-mira"), botao("rc-digitar", "⌨ Digitar código", telaDigitarRec), mensagem);
+  const cartao = el("div");
+  cartao.id = "rc-cartao";
+  const progresso = el("div");
+  progresso.id = "rc-progresso";
+  const faltando = el("div");
+  faltando.id = "rc-faltando";
+  app.append(quadro, cartao, progresso, faltando);
+  rodape.className = "rodape";
+  rodape.innerHTML = "";
+  rodape.append(botao("btn amarelo", "Terminar descarga", telaResumoRec));
+  atualizarRec();
+  abrirCameraRec(video, mensagem);
+  window.scrollTo(0, 0);
+}
+
+function dizerRec(texto) {
+  const lugar = document.getElementById("rc-msg");
+  if (lugar) lugar.textContent = texto;
+}
+
+async function abrirCameraRec(video, mensagem) {
+  pararCamera();
+  const camera = { ativa: true, fluxo: null, video };
+  camRec = camera;
+  if (!navigator.mediaDevices) return dizerRec("Sem câmera neste navegador. Use Digitar código ou conferir na lista.");
+  dizerRec("Abrindo a câmera...");
+  try {
+    camera.fluxo = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+    if (!camera.ativa) return camera.fluxo.getTracks().forEach((t) => t.stop());
+    video.srcObject = camera.fluxo;
+    await video.play();
+  } catch (e) {
+    return dizerRec("A câmera não abriu. Permita o uso da câmera, ou use Digitar código e conferir na lista.");
+  }
+  dizerRec("Preparando o leitor...");
+  let leitor;
+  try {
+    leitor = await prepararLeitor();
+  } catch (e) {
+    return dizerRec("O leitor não carregou: precisa de internet na primeira vez. Use Digitar código.");
+  }
+  dizerRec("");
+  while (camera.ativa) {
+    try {
+      const achados = video.readyState >= 2 && !camera.pausada ? await leitor.detect(video) : [];
+      achados.forEach((c) => lerBruto(c.rawValue, c.format));
+    } catch (e) {
+      dizerRec("O leitor falhou. Use Digitar código.");
+    }
+    await new Promise((pronto) => setTimeout(pronto, 150));
+  }
+}
+
+// Etiqueta parada na frente da câmera é lida a cada 150 ms: a mesma só vale de novo depois de sair do quadro.
+function lerBruto(bruto, formato) {
+  const codigo = normalizarCodigo(bruto);
+  const antes = vistosRec.get(codigo);
+  vistosRec.set(codigo, agora());
+  if (antes !== undefined && agora() - antes < 1.2) return;
+  tratarLeitura(bruto, formato, codigo);
+}
+
+function tratarLeitura(bruto, formato, codigo) {
+  const r = acharCaixas(volumes, rota.b || {}, bruto);
+  if (r.tipo === "desconhecido") {
+    // Etiqueta com vários códigos (série, transporte): só o número de produto vira sobra, e não logo após uma caixa lida.
+    if (agora() - ultimaCaixaRec < 3 || !/^\d{12,17}$/.test(codigo)) return;
+    return naoEDestaCarga(codigo, formato);
+  }
+  ultimaCaixaRec = agora();
+  const proximo = proximoDoProduto(r.caixas);
+  if (!proximo) return jaChegouTudo(r.caixas);
+  conferirRec(proximo, 1);
+  mostrarConferido(proximo);
+}
+
+function conferirRec(v, como, avaria) {
+  const segundos = segundosAgora();
+  sessao.m[v.indice] = [avaria ? "A" : "C", segundos, 0, como];
+  salvar();
+  empurrarRec(ids[v.indice], avaria ? "avariado" : "ok", segundos, como);
+  if (navigator.vibrate) navigator.vibrate(120);
+  atualizarRec();
+}
+
+function desfazerRec(v) {
+  const marca = sessao.m[v.indice];
+  delete sessao.m[v.indice];
+  salvar();
+  empurrarRec(ids[v.indice], "desfeito", segundosAgora(), marca ? marca[3] : 3);
+  atualizarRec();
+}
+
+function empurrarRec(volumeId, situacao, segundos, como) {
+  const rt = tempoReal();
+  if (!rt) return;
+  const quando = new Date(Math.round((sessao.i + segundos) * 1000)).toISOString();
+  fila.push({ u: rt.u, k: rt.k, c: { p_link: rt.l, p_volume: volumeId, p_papel: "recebimento",
+    p_parte: PARTE_DO_COMO[como] || "todos", p_pessoa: sessao.n, p_aparelho: aparelho(), p_situacao: situacao,
+    p_tentativas: 0, p_conferido_em: quando, p_doca: null } });
+  guardar("orbiway:fila", fila);
+  pintarEstado();
+  enviarFila();
+}
+
+// Código que não é de nenhum produto da carga: sobra. Uma vez por código, no máximo 60 por pessoa.
+function naoEDestaCarga(codigo, formato) {
+  const lista = sessao.x || (sessao.x = []);
+  const novo = codigo && !lista.some((x) => x[0] === codigo.slice(0, 60)) && lista.length < MAX_LEITURAS;
+  if (novo) {
+    const segundos = segundosAgora();
+    lista.push([codigo.slice(0, 60), String(formato || "").slice(0, 20), segundos]);
+    salvar();
+    const rt = tempoReal();
+    if (rt) {
+      fila.push({ u: rt.u, k: rt.k, f: "registrar_leitura", c: { p_link: rt.l, p_volume: "sobra",
+        p_codigo: codigo.slice(0, 60), p_formato: String(formato || "").slice(0, 20), p_pessoa: sessao.n,
+        p_aparelho: aparelho(), p_papel: "recebimento", p_lido_em: new Date(Math.round((sessao.i + segundos) * 1000)).toISOString() } });
+      guardar("orbiway:fila", fila);
+      enviarFila();
+    }
+  }
+  const cartao = el("div", "rc-cartao sobra");
+  cartao.append(el("div", "tit", "✕ Não é desta carga"),
+    el("div", "", `Código ${codigo} · lido às ${hora(agora())} · fica como sobra`));
+  pintarCartao(cartao);
+  if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
+}
+
+function jaChegouTudo(caixas) {
+  const feitas = caixas.filter((v) => chegou(v.indice)).length;
+  const cartao = el("div", "rc-cartao atencao");
+  cartao.append(el("div", "tit", "! Já chegou tudo deste produto"),
+    el("div", "", `${nomeDoVolume(caixas[0])} · ${feitas} de ${caixas.length} · mesma caixa lida duas vezes?`));
+  pintarCartao(cartao);
+}
+
+function pintarCartao(cartao) {
+  const lugar = document.getElementById("rc-cartao");
+  if (!lugar) return;
+  lugar.innerHTML = "";
+  lugar.append(cartao);
+}
+
+function mostrarConferido(v, daLista) {
+  const unidade = volumes.filter((x) => x.parada === v.parada && x.orcamento === v.orcamento && x.cd === v.cd
+    && x.descricao === v.descricao && x.unidade === v.unidade);
+  const faltam = unidade.filter((x) => !chegou(x.indice)).length;
+  const marca = sessao.m[v.indice];
+  const avaria = marca && marca[0] === "A";
+  const cartao = el("div", `rc-cartao ${avaria ? "avaria" : CLASSE_DO_DESTINO[v.cd] === "entrega" ? "" : CLASSE_DO_DESTINO[v.cd]}`);
+  cartao.append(el("div", "tit", avaria ? "✓ Volume com avaria" : "✓ Volume conferido"), el("div", "nome", nomeDoVolume(v)));
+  const lugar = [lugarDoVolume(v), v.orcamento ? `orçamento ${v.orcamento}` : "",
+    faltam ? `faltam ${quantos(faltam, "volume", "volumes")} deste produto` : "produto completo"].filter(Boolean).join(" · ");
+  cartao.append(el("div", "", lugar), el("span", "rc-destino " + CLASSE_DO_DESTINO[v.cd], DESTINOS[v.cd]));
+  const acoes = el("div", "acoes-rc");
+  if (!avaria) acoes.append(botao("btn nao", "Avariado", () => { conferirRec(v, marca ? marca[3] : 3, true); mostrarConferido(v); }));
+  acoes.append(botao("btn", "Desfazer", () => { desfazerRec(v); pintarCartao(el("div", "rc-cartao atencao", "Volume desfeito: voltou para a lista.")); }));
+  cartao.append(acoes);
+  pintarCartao(cartao);
+  if (daLista) window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+// Progresso e lista do que falta, por produto e volume ("4 de 12").
+function atualizarRec() {
+  const progresso = document.getElementById("rc-progresso");
+  const faltando = document.getElementById("rc-faltando");
+  if (!progresso || !faltando || telaRec !== "conferencia") return;
+  const feitos = volumes.filter((v) => chegou(v.indice)).length;
+  progresso.innerHTML = "";
+  const contagem = el("div", "contagem");
+  contagem.append(el("span", "", `${feitos} de ${quantos(volumes.length, "volume", "volumes")}`),
+    el("span", feitos < volumes.length ? "falta" : "", feitos < volumes.length ? `faltam ${volumes.length - feitos}` : "tudo chegou"));
+  const barra = el("div", "barra");
+  const cheio = el("i");
+  cheio.style.width = (volumes.length ? (100 * feitos) / volumes.length : 0) + "%";
+  barra.append(cheio);
+  progresso.append(contagem, barra);
+  const avarias = volumes.filter((v) => sessao.m[v.indice] && sessao.m[v.indice][0] === "A").length;
+  const sobras = (sessao.x || []).length;
+  if (avarias || sobras) {
+    progresso.append(el("div", "sub", [avarias ? quantos(avarias, "avariado", "avariados") : "", sobras ? quantos(sobras, "sobra", "sobras") : ""].filter(Boolean).join(" · ")));
+  }
+  faltando.innerHTML = "";
+  const grupos = new Map();
+  volumes.forEach((v) => {
+    const chave = v.descricao + "|" + v.volume + "|" + v.volumes;
+    const g = grupos.get(chave) || { v, total: 0, feitos: 0, faltam: [] };
+    g.total += 1;
+    if (chegou(v.indice)) g.feitos += 1; else g.faltam.push(v);
+    grupos.set(chave, g);
+  });
+  const pendentes = [...grupos.values()].filter((g) => g.faltam.length);
+  faltando.append(el("div", "rotulo", pendentes.length ? "Faltando" : "Nada faltando"));
+  (listaCheia ? pendentes : pendentes.slice(0, 4)).forEach((g) => {
+    const linha = el("div", "rc-falta");
+    linha.append(el("span", "", nomeDoVolume(g.v)), el("b", "", `${g.feitos} de ${g.total}`),
+      botao("btn", "conferir", () => {
+        const proximo = proximoDoProduto(g.faltam);
+        if (!proximo) return;
+        conferirRec(proximo, 3);
+        mostrarConferido(proximo, true);
+      }));
+    faltando.append(linha);
+  });
+  if (pendentes.length > 4) {
+    faltando.append(botao("trocar", listaCheia ? "ver menos" : `+ ${pendentes.length - 4} itens · ver lista`, () => { listaCheia = !listaCheia; atualizarRec(); }));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Digitar código: os 4 últimos números da etiqueta.
+// ---------------------------------------------------------------------------
+const igualAteUm = (a, b) => a.length === b.length && [...a].filter((c, i) => c !== b[i]).length === 1;
+const chaveDoProduto = (v) => v.codigo || v.descricao;
+const produtosDoFinal = (final) => [...new Set(volumes.filter((v) => v.destaque === final).map(chaveDoProduto))];
+// Finais que diferem em um número só: etiqueta mal lida ou digitada errada.
+const produtosParecidos = (final) => [...new Set(volumes.filter((v) => v.destaque && igualAteUm(v.destaque, final)).map(chaveDoProduto))];
+
+function telaDigitarRec() {
+  if (camRec) camRec.pausada = true;
+  let digitos = "";
+  const fundo = el("div", "rc-digitando");
+  const cabeca = el("header");
+  cabeca.append(el("div", "marca", `Recebimento · ${sessao.n}`), botao("trocar", "Fechar", fechar));
+  const rolagem = el("div", "rolagem");
+  const base = el("div", "base");
+  fundo.append(cabeca, rolagem, base);
+  document.body.append(fundo);
+
+  function fechar() {
+    fundo.remove();
+    if (camRec) camRec.pausada = false;
+    atualizarRec();
+  }
+
+  function bloco(produto, opcoes) {
+    const caixas = volumes.filter((v) => chaveDoProduto(v) === produto);
+    const faltam = caixas.filter((v) => !chegou(v.indice));
+    const proximo = proximoDoProduto(caixas);
+    const no = el("div", "rc-bloco" + (opcoes.suave ? " suave" : ""));
+    no.append(el("div", "nome", bonito(caixas[0].descricao)));
+    no.append(el("div", "sub", opcoes.suave ? `termina em ${caixas[0].destaque} · ${faltam.length ? `faltam ${faltam.length}` : "já conferido"}`
+      : `${quantos(caixas.length, "volume", "volumes")} · ${faltam.length ? `falta ${faltam.length} de ${caixas.length}` : "todos conferidos"}`));
+    if (opcoes.suave) return no;
+    const linhas = new Map();
+    caixas.forEach((v) => {
+      const chave = v.parada + "|" + v.orcamento + "|" + v.cd;
+      const l = linhas.get(chave) || { v, caixas: [] };
+      l.caixas.push(v);
+      linhas.set(chave, l);
+    });
+    const orcs = el("div");
+    linhas.forEach((l) => {
+      const completo = l.caixas.every((v) => chegou(v.indice));
+      const rotulo = (l.v.orcamento ? `orç. ${l.v.orcamento}` : tituloDoDoc(l.v)) + (completo ? " ✓" : "")
+        + (proximo && proximo.parada === l.v.parada && proximo.orcamento === l.v.orcamento && proximo.cd === l.v.cd ? ` · ${l.v.cd === "EN" ? "ENTREGA" : l.v.cd === "VP" ? "VEM PEGAR" : "ESTOQUE"}` : "");
+      const eProximo = proximo && l.caixas.includes(proximo);
+      orcs.append(el("span", "rc-orc" + (completo ? " feito" : eProximo ? " proximo" : ""), rotulo));
+    });
+    no.append(orcs);
+    if (proximo) {
+      no.append(botao("btn amarelo", proximo.orcamento ? `Conferir orç. ${proximo.orcamento}` : "Conferir · estoque", () => {
+        fechar();
+        conferirRec(proximo, 2);
+        mostrarConferido(proximo, true);
+      }));
+    }
+    return no;
+  }
+
+  function desenhar() {
+    rolagem.innerHTML = "";
+    const mostrador = el("div", "digitos");
+    mostrador.append(el("b", "", digitos.padEnd(4, "·").split("").join(" ")), el("span", "", "4 últimos números"));
+    rolagem.append(mostrador);
+    if (digitos.length === 4) {
+      const exatos = produtosDoFinal(digitos);
+      rolagem.append(el("div", "rotulo", `Nesta carga, termina em ${digitos}`));
+      if (!exatos.length) rolagem.append(el("div", "caixa vazia", `Nenhum produto desta carga termina em ${digitos}.`));
+      exatos.forEach((p) => rolagem.append(bloco(p, {})));
+      const parecidos = produtosParecidos(digitos);
+      if (parecidos.length) {
+        rolagem.append(el("div", "rotulo", "Termina parecido"));
+        parecidos.forEach((p) => rolagem.append(bloco(p, { suave: true })));
+      }
+    }
+    base.innerHTML = "";
+    const teclado = el("div", "teclado");
+    ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "✓"].forEach((t) => {
+      teclado.append(botao("tecla", t, () => {
+        if (t === "⌫") digitos = digitos.slice(0, -1);
+        else if (t === "✓") { if (digitos.length < 4) return; }
+        else if (digitos.length < 4) digitos += t;
+        desenhar();
+      }));
+    });
+    base.append(teclado);
+  }
+  desenhar();
+}
+
+// ---------------------------------------------------------------------------
+// Terminar descarga: o que faltou, sobrou e chegou com avaria, e o resultado pelo WhatsApp como reserva.
+// ---------------------------------------------------------------------------
+function resumoDaDescarga() {
+  const marcas = volumes.filter((v) => sessao.m[v.indice]).map((v) => [v.indice, ...sessao.m[v.indice]]);
+  return { marcas, faltaram: volumes.filter((v) => !chegou(v.indice)),
+           avariados: volumes.filter((v) => sessao.m[v.indice] && sessao.m[v.indice][0] === "A"),
+           sobras: sessao.x || [] };
+}
+
+async function mensagemRec(r) {
+  const pacote = { v: 1, id: rota.id, d: rota.d, r: rota.r, n: sessao.n, i: sessao.i, f: sessao.f, m: r.marcas,
+                   x: r.sobras.length ? r.sobras : undefined };
+  const bytes = new TextEncoder().encode(JSON.stringify(pacote));
+  const codigo = "ORR1." + bytesParaB64url(await passarPorStream(bytes, new CompressionStream("deflate")));
+  return [`Orbiway: recebimento da carga ${rota.r} (${dataCurta(rota.d)})`, sessao.n,
+          `${r.marcas.length} de ${quantos(volumes.length, "volume", "volumes")} conferidos`, "", codigo].join("\n");
+}
+
+async function telaResumoRec() {
+  naLista = false;
+  telaRec = "resumo";
+  pararCamera();
+  const r = resumoDaDescarga();
+  const terminou = sessao.f !== undefined;
+  cabecalho(`Recebimento · ${sessao.n}`, terminou ? "Descarga terminada" : "Terminar descarga", `Carga ${rota.r} · ${dataCurta(rota.d)}`);
+  topo.append(lugarDoEstado());
+  pintarEstado();
+  app.innerHTML = "";
+  const geral = el("div", "caixa");
+  geral.append(el("b", "", `${volumes.length - r.faltaram.length} de ${quantos(volumes.length, "volume", "volumes")}`), " chegaram", el("br"),
+    `${quantos(r.faltaram.length, "faltou", "faltaram")} · ${quantos(r.sobras.length, "sobrou", "sobraram")} · ${quantos(r.avariados.length, "avariado", "avariados")}`);
+  app.append(geral);
+  const lista = (titulo, linhas) => {
+    if (!linhas.length) return;
+    app.append(el("div", "rotulo", titulo));
+    linhas.slice(0, 40).forEach((texto) => app.append(el("div", "aviso", texto)));
+    if (linhas.length > 40) app.append(el("div", "sub", `e mais ${linhas.length - 40}`));
+  };
+  const onde = (v) => `${nomeDoVolume(v)} · ${lugarDoVolume(v)}${v.orcamento ? " · orç. " + v.orcamento : ""}`;
+  lista("Faltaram", r.faltaram.map(onde));
+  lista("Sobraram", r.sobras.map((x) => `Código ${x[0]}`));
+  lista("Chegaram com avaria", r.avariados.map(onde));
+  rodape.className = "rodape";
+  rodape.innerHTML = "";
+  if (!terminou) {
+    rodape.append(botao("btn amarelo", "Terminar descarga", () => {
+      sessao.f = segundosAgora();
+      salvar();
+      empurrarRec(VOLUME_DO_FIM, "ok", sessao.f, 3);
+      telaResumoRec();
+    }), botao("btn", "Voltar para a conferência", telaConfRec));
+    window.scrollTo(0, 0);
+    return;
+  }
+  const mensagem = await mensagemRec(r);
+  const campo = el("textarea", "campo");
+  campo.value = mensagem;
+  const copiar = botao("btn", "Copiar código do resultado", async () => {
+    try {
+      await navigator.clipboard.writeText(mensagem);
+      copiar.textContent = "Copiado. Cole na conversa do WhatsApp";
+    } catch (e) {
+      app.append(campo);
+      campo.select();
+      copiar.textContent = "Segure o dedo no texto abaixo e copie";
+    }
+  });
+  app.append(el("div", "rotulo", "Enviar para o CD"),
+    botao("btn amarelo", "Enviar resultado no WhatsApp", () => { location.href = `https://wa.me/${rota.w}?text=${encodeURIComponent(mensagem)}`; }),
+    copiar);
+  rodape.append(botao("btn", "Voltar para a conferência", () => {
+    delete sessao.f;
+    salvar();
+    empurrarRec(VOLUME_DO_FIM, "desfeito", segundosAgora(), 3);
+    telaConfRec();
+  }));
+  window.scrollTo(0, 0);
+}
+
+const VOLUME_DO_FIM = "fim";
+
+// O que as outras pessoas conferiram na mesma carga: some da lista de quem falta.
+async function buscarAndamentoRec() {
+  const rt = tempoReal();
+  if (!rt || !sessao || navigator.onLine === false || document.visibilityState === "hidden") return;
+  const [status, texto] = await chamarNuvem(rt.u, rt.k, "andamento_da_rota", { p_link: rt.l });
+  if (status !== 200) return;
+  let linhas;
+  try { linhas = JSON.parse(texto); } catch (e) { return; }
+  if (!Array.isArray(linhas) || rota.rt !== rt) return;
+  const igual = (nome) => String(nome).trim().replace(/\s+/g, " ").toLowerCase();
+  const posicao = new Map(ids.map((id, i) => [id, i]));
+  const ultimas = new Map();
+  linhas.forEach((l) => {
+    if (l.papel !== "recebimento" || igual(l.pessoa) === igual(sessao.n) || !posicao.has(l.volume_id)) return;
+    const chave = l.volume_id + "|" + igual(l.pessoa);
+    const antes = ultimas.get(chave);
+    if (!antes || Date.parse(l.conferido_em) >= Date.parse(antes.conferido_em)) ultimas.set(chave, l);
+  });
+  outrosRec = {};
+  ultimas.forEach((l) => {
+    if (l.situacao === "ok" || l.situacao === "avariado") outrosRec[posicao.get(l.volume_id)] = [l.situacao === "ok" ? "C" : "A", Date.parse(l.conferido_em) / 1000, l.pessoa];
+  });
+  atualizarRec();
+}
+
+function iniciarRecebimento() {
+  outrosRec = {};
+  telaPreviaRec();
 }
 
 // Guarda a página no celular para ela abrir de novo sem internet.
