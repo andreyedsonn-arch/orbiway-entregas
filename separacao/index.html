@@ -309,6 +309,8 @@
   .busca-selo.f { background: var(--verde); }
   .busca-selo.n, .busca-selo.s { background: var(--laranja); }
   .busca-selo.e { background: #A78BFA; }
+  .busca-origem { margin-top: 6px; }
+  .busca-origem .origem { font-size: .8rem; padding: 2px 9px; }
   .busca-linha .btn { width: auto; min-height: 34px; padding: 3px 14px; font-size: .86rem; margin: 0; }
   .aba-s b { color: #C4B5FD; }
   .rc-cartao.ecom { border-color: #A78BFA; background: #14102A; }
@@ -1419,6 +1421,15 @@ function selosDoCd(v) {
   if (origem) lista.push(el("span", "origem " + CORES_DA_ORIGEM[origem], origem));
   if (v.destaque & 2) lista.push(el("span", "selo amarelo", "Orç. " + v.orcamento));
   return lista;
+}
+
+// Na busca vai o mesmo CD e origem do cartão da rota, sem repetir o orçamento que já está na linha de cima.
+function origemDaBusca(v) {
+  const linha = el("div", "busca-linha busca-origem");
+  linha.append(el("span", "selo", "CD " + String(v.cd).padStart(2, "0")));
+  const origem = (rota.o || {})[v.cd];
+  if (origem) linha.append(el("span", "origem " + CORES_DA_ORIGEM[origem], origem));
+  return linha;
 }
 
 // Moldura das caixas de uma unidade do produto: nome, CD e orçamento aparecem aqui, uma vez só.
@@ -2735,7 +2746,9 @@ function linhaDaBusca(item, q, refazer) {
        v.loja ? realcar(el("span"), v.loja, q) : "", caixas]);
   const linha = el("div", "busca-linha");
   linha.append(el("span", `busca-selo ${aba}`, seloDaBusca(aba, marca)), ...acoesDaBusca(item, marca, refazer));
-  cartao.append(meta, linha);
+  cartao.append(meta);
+  if (!rec) cartao.append(origemDaBusca(v));
+  cartao.append(linha);
   return cartao;
 }
 
