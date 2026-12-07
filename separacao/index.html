@@ -57,7 +57,7 @@
   .escolha small { display: block; font-size: .82rem; font-weight: 400; color: var(--suave); margin-top: 6px; }
   .escolha.marcada { background: var(--amarelo); border-color: var(--amarelo); color: #111; }
   .escolha.marcada small { color: #3b3200; }
-  .docas { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .docas { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
   .docas .escolha { padding: 12px 0; text-align: center; font-family: var(--titulo); font-size: 1.3rem; }
   .escolha:disabled { opacity: .4; cursor: default; }
   .campo { width: 100%; background: var(--card); border: 1px solid var(--linha); border-radius: 14px; color: var(--texto);
@@ -212,7 +212,7 @@
   .rc-conta .sub { color: var(--suave); font-size: .9rem; }
   .rc-cartao .pergunta { margin: 12px 0 0; font-weight: 700; }
   .btn.laranja { background: var(--laranja); border-color: var(--laranja); color: #111; }
-  .lupa.som { font-size: 1.05rem; }
+  .lupa.som { display: grid; place-items: center; }
   .rc-alvo { border: 1px solid var(--linha); border-left: 4px solid var(--amarelo); border-radius: 14px; padding: 12px 14px;
     margin-bottom: 12px; background: var(--card); }
   .rc-alvo .nome { font-weight: 700; font-size: 1.1rem; overflow-wrap: anywhere; }
@@ -631,15 +631,23 @@ function bipLimitado(tipo) {
   bip(tipo);
 }
 
+const ICONE_SOM = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/>';
+const ONDAS = '<path d="M16 9a4 4 0 0 1 0 6"/><path d="M18.5 6.5a8 8 0 0 1 0 11"/></svg>';
+const MUDO = '<path d="M17 9l5 6"/><path d="M22 9l-5 6"/></svg>';
+
 function botaoSom() {
-  const b = botao("lupa som", somLigado ? "🔊" : "🔇", () => {
+  const b = botao("lupa som", "", () => {
     somLigado = !somLigado;
     guardar("orbiway:som", somLigado);
-    b.textContent = somLigado ? "🔊" : "🔇";
+    pintar();
     liberarSom();
     if (somLigado) bip("ok");
   });
-  b.setAttribute("aria-label", somLigado ? "Desligar o som" : "Ligar o som");
+  function pintar() {
+    b.innerHTML = ICONE_SOM + (somLigado ? ONDAS : MUDO);
+    b.setAttribute("aria-label", somLigado ? "Desligar o som" : "Ligar o som");
+  }
+  pintar();
   return b;
 }
 
@@ -1142,7 +1150,7 @@ function telaEntrada() {
                     ok: false, pin: "",
                     // Doca de outra rota não vem marcada: cada rota pede a escolha de novo.
                     dk: (sessao && sessao.dk) || 0 };
-  const docas = Math.min(30, Math.max(1, Number(rota.dk) || 8));
+  const docas = Math.min(30, Math.max(1, Number(rota.dk) || 10));
   if (escolha.dk > docas) escolha.dk = 0;
   const desenhar = () => {
     cabecalho("Separação e carregamento", nomeDaRota(), `entrega ${dataCurta(rota.d)}`, true);
@@ -1572,7 +1580,7 @@ async function abrirCamera(v, cartao) {
   const desligar = () => { if (fluxo) fluxo.getTracks().forEach((t) => t.stop()); };
   const fechar = () => { desligar(); quadro.remove(); };
   painel.append(el("div", "pergunta", `Parada ${v.parada} · ${nomeDaCaixa(v)}`), retorno, escolha,
-    botao("btn amarelo", "⌨ Digitar os 4 últimos", () => digitar()), botao("btn", "Fechar a câmera", fechar));
+    botao("btn amarelo", "Digitar os 4 últimos", () => digitar()), botao("btn", "Fechar a câmera", fechar));
   quadro.append(video, painel);
   document.body.append(quadro);
   liberarSom();
@@ -2047,7 +2055,7 @@ function telaConfRec() {
   video.setAttribute("playsinline", "");
   const mensagem = el("div", "rc-msg");
   mensagem.id = "rc-msg";
-  if (!soAcompanha()) quadro.append(video, el("div", "rc-mira"), botao("rc-digitar", "⌨ Digitar código", telaDigitarRec), mensagem);
+  if (!soAcompanha()) quadro.append(video, el("div", "rc-mira"), botao("rc-digitar", "Digitar código", telaDigitarRec), mensagem);
   const cartao = el("div");
   cartao.id = "rc-cartao";
   const progresso = el("div");
@@ -2266,7 +2274,13 @@ function negarEcom(codigo) {
 // As caixas do mesmo produto na carga inteira, em todos os orçamentos: as mesmas que a leitura usa para escolher a próxima.
 const doMesmoProduto = (v) => volumes.filter((x) => x.codigo === v.codigo && (v.volumes <= 1 || x.volume === v.volume));
 const grupoDaCaixa = (v) => v.codigo + "|" + (v.volumes > 1 ? v.volume : 0);
-const aMaisDoGrupo = (v) => (sessao.q || []).filter((q) => volumes[q[3]] && grupoDaCaixa(volumes[q[3]]) === grupoDaCaixa(v)).length;
+// Cada entrada de sessao.q é um bipe (1 caixa) ou uma quantidade digitada (q[4]).
+const qtdDoAMais = (q) => q[4] || 1;
+const totalAMais = () => (sessao.q || []).reduce((soma, q) => soma + qtdDoAMais(q), 0);
+const aMaisDoGrupo = (v) => (sessao.q || []).filter((q) => volumes[q[3]] && grupoDaCaixa(volumes[q[3]]) === grupoDaCaixa(v))
+  .reduce((soma, q) => soma + qtdDoAMais(q), 0);
+// A partir daqui o cartão oferece digitar a quantidade que falta contar, em vez de bipar caixa por caixa.
+const A_MAIS_PARA_DIGITAR = 10;
 
 // "N de T" grande com a barra embaixo: serve para 3 unidades ou para 120.
 function contadorDoProduto(caixas, aMais, nota) {
@@ -2308,10 +2322,7 @@ function jaChegouTudo(caixas, codigo, formato) {
 function registrarAMais(caixas, codigo, formato) {
   if (soAcompanha()) return;
   const lista = sessao.q || (sessao.q = []);
-  if (lista.length >= MAX_LEITURAS) {
-    bip("erro");
-    return pintarCartao(el("div", "rc-cartao sobra", `Já são ${MAX_LEITURAS} caixas a mais neste celular. Avise o responsável.`));
-  }
+  if (lista.length >= MAX_LEITURAS) return limiteDoAMais();
   const segundos = segundosAgora();
   lista.push([codigo.slice(0, 60), String(formato || "").slice(0, 20), segundos, caixas[0].indice]);
   salvar();
@@ -2322,12 +2333,73 @@ function registrarAMais(caixas, codigo, formato) {
   mostrarAMais(caixas);
 }
 
+function limiteDoAMais() {
+  bip("erro");
+  pintarCartao(el("div", "rc-cartao sobra", "Este celular não guarda mais leituras a mais. Avise o responsável."));
+}
+
 function mostrarAMais(caixas) {
   const cartao = el("div", "rc-cartao amais");
   cartao.append(el("div", "tit", "+ Veio a mais"), el("div", "nome", nomeDoVolume(caixas[0])),
     contadorDoProduto(caixas, aMaisDoGrupo(caixas[0]), "a mais que o romaneio · conta como sobra no chamado"));
-  cartao.append(botao("btn", "Desfazer o último", () => desfazerAMais(caixas)));
+  const acoes = el("div", "acoes-rc");
+  acoes.append(botao("btn", "Desfazer o último", () => desfazerAMais(caixas)));
+  if (aMaisDoGrupo(caixas[0]) >= A_MAIS_PARA_DIGITAR) acoes.append(botao("btn amarelo", "Informar quantidade", () => telaQuantidadeAMais(caixas)));
+  cartao.append(acoes);
   pintarCartao(cartao);
+}
+
+// Veio muito a mais: digita quantas caixas ainda não foram bipadas. Vai como uma leitura só, com a quantidade no lugar
+// do formato da etiqueta, no mesmo código do último a mais do produto.
+function registrarQuantidadeAMais(caixas, quantidade) {
+  if (soAcompanha() || quantidade < 1) return;
+  const lista = sessao.q || (sessao.q = []);
+  const grupo = grupoDaCaixa(caixas[0]);
+  const ultima = [...lista].reverse().find((q) => volumes[q[3]] && grupoDaCaixa(volumes[q[3]]) === grupo);
+  if (!ultima) return;
+  if (lista.length >= MAX_LEITURAS) return limiteDoAMais();
+  const segundos = segundosAgora();
+  const formato = `qtd:${quantidade}`;
+  lista.push([ultima[0], formato, segundos, caixas[0].indice, quantidade]);
+  salvar();
+  leituraRec("amais", ultima[0], formato, segundos);
+  atualizarRec();
+  mostrarAMais(caixas);
+}
+
+function telaQuantidadeAMais(caixas) {
+  let digitos = "";
+  const fundo = el("div", "rc-digitando");
+  const fechar = () => fundo.remove();
+  const cabeca = el("header");
+  cabeca.append(el("div", "marca", `Recebimento · ${sessao.n}`), botao("trocar", "Voltar", fechar));
+  const rolagem = el("div", "rolagem");
+  const base = el("div", "base");
+  fundo.append(cabeca, rolagem, base);
+  document.body.append(fundo);
+  function desenhar() {
+    rolagem.innerHTML = "";
+    const alvo = el("div", "rc-alvo");
+    alvo.append(el("div", "nome", nomeDoVolume(caixas[0])), el("div", "chips", `já contado: +${aMaisDoGrupo(caixas[0])} a mais`));
+    const mostrador = el("div", "digitos");
+    mostrador.append(el("b", "", digitos || "·"), el("span", "", "caixas a mais"));
+    rolagem.append(alvo, mostrador);
+    base.innerHTML = "";
+    const teclado = el("div", "teclado");
+    ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "✓"].forEach((t) => {
+      teclado.append(botao("tecla", t, () => {
+        if (t === "⌫") digitos = digitos.slice(0, -1);
+        else if (t === "✓") {
+          if (!Number(digitos)) return;
+          fechar();
+          return registrarQuantidadeAMais(caixas, Number(digitos));
+        } else if (digitos.length < 4) digitos = (digitos + t).replace(/^0+/, "");
+        desenhar();
+      }));
+    });
+    base.append(teclado);
+  }
+  desenhar();
 }
 
 function desfazerAMais(caixas) {
@@ -2389,7 +2461,7 @@ function atualizarRec() {
   const contagem = el("div", "contagem");
   contagem.append(el("span", "", `${feitos} de ${quantos(volumes.length, "volume", "volumes")}`),
     el("span", feitos < volumes.length ? "falta" : "", (feitos < volumes.length ? `faltam ${volumes.length - feitos}` : "tudo chegou")
-      + ((sessao.q || []).length ? ` · +${(sessao.q || []).length} a mais` : "")));
+      + (totalAMais() ? ` · +${totalAMais()} a mais` : "")));
   const barra = el("div", "barra");
   const cheio = el("i");
   cheio.style.width = (volumes.length ? (100 * feitos) / volumes.length : 0) + "%";
@@ -2849,7 +2921,7 @@ function resumoDaDescarga() {
 async function mensagemRec(r) {
   const pacote = { v: 1, id: rota.id, d: rota.d, r: rota.r, n: sessao.n, i: sessao.i, f: sessao.f, m: r.marcas,
                    // A caixa a mais vai junto com as sobras, no mesmo formato, com "amais" no lugar do formato da etiqueta.
-                   x: r.sobras.length || r.aMais.length ? [...r.sobras, ...r.aMais.map(([c, , s]) => [c, "amais", s])] : undefined };
+                   x: r.sobras.length || r.aMais.length ? [...r.sobras, ...r.aMais.map((q) => [q[0], q[4] ? `amais:${q[4]}` : "amais", q[2]])] : undefined };
   const bytes = new TextEncoder().encode(JSON.stringify(pacote));
   const codigo = "ORR1." + bytesParaB64url(await passarPorStream(bytes, new CompressionStream("deflate")));
   return [`Orbiway: recebimento da carga ${rota.r} (${dataCurta(rota.d)})`, sessao.n,
@@ -2879,7 +2951,7 @@ async function telaResumoRec() {
   const onde = (v) => `${nomeDoVolume(v)} · ${lugarDoVolume(v)}${v.orcamento ? " · orç. " + v.orcamento : ""}`;
   lista("Faltaram", r.faltaram.map(onde));
   lista("Sobraram", r.semConfirmar.map((x) => `Código ${x[0]}`));
-  lista("Vieram a mais", r.aMais.map((q) => `${volumes[q[3]] ? nomeDoVolume(volumes[q[3]]) : "Código " + q[0]} · lida ${hora(sessao.i + q[2])}`));
+  lista("Vieram a mais", r.aMais.map((q) => `${volumes[q[3]] ? nomeDoVolume(volumes[q[3]]) : "Código " + q[0]}${q[4] ? ` · +${q[4]}` : ""} · lida ${hora(sessao.i + q[2])}`));
   lista("Chegaram do e-commerce", r.ecom.map((v) => `${nomeDoVolume(v)} · orç. ${v.orcamento}`));
   lista("Chegaram com avaria", r.avariados.map(onde));
   rodape.className = "rodape";
