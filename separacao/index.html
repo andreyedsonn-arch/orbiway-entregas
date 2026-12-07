@@ -293,8 +293,6 @@
     border-radius: 14px; background: #0B0B09; padding: 8px 12px; color: var(--texto); }
   .busca-in { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--texto); font-size: 1.1rem;
     font-weight: 700; }
-  .busca-cam { background: var(--amarelo); color: #111; border: 0; border-radius: 10px; width: 40px; height: 36px;
-    display: grid; place-items: center; cursor: pointer; flex: none; }
   .busca-x { background: none; border: 0; color: var(--suave); font-size: 1.1rem; cursor: pointer; padding: 4px; }
   .busca-rolagem { flex: 1; overflow-y: auto; padding: 4px 14px 24px; }
   .busca-res { background: var(--card); border: 1px solid var(--linha); border-left: 4px solid var(--amarelo);
@@ -1578,7 +1576,8 @@ function avaliarFinal(v, digitos) {
 }
 
 // Câmera de uma caixa só: marca quando o código lido é o dela, e fecha. Outra caixa é avisada e nada é marcado.
-async function abrirCamera(v, cartao) {
+// Sem cartão: aberta pela busca, que se redesenha sozinha depois de marcar.
+async function abrirCamera(v, cartao, depoisDaBusca) {
   if (soAcompanha()) return;
   const quadro = el("div", "camera");
   const video = el("video");
@@ -1592,6 +1591,11 @@ async function abrirCamera(v, cartao) {
   const dizer = (classe, mensagem) => { retorno.className = "retorno " + classe; retorno.textContent = mensagem; };
   const desligar = () => { if (fluxo) fluxo.getTracks().forEach((t) => t.stop()); };
   const fechar = () => { desligar(); quadro.remove(); };
+  const atualizarDepois = () => {
+    if (cartao) return redesenhar(v, cartao);
+    salvar();
+    if (depoisDaBusca) depoisDaBusca();
+  };
   painel.append(el("div", "pergunta", `Parada ${v.parada} · ${nomeDaCaixa(v)}`), retorno, escolha,
     botao("btn amarelo", "Digitar os 4 últimos", () => digitar()), botao("btn", "Fechar a câmera", fechar));
   quadro.append(video, painel);
@@ -1603,7 +1607,7 @@ async function abrirCamera(v, cartao) {
     parada = true;
     registrar(v, "C", confirmada, true);
     desligar();
-    redesenhar(v, cartao);
+    atualizarDepois();
     escolha.innerHTML = "";
     dizer("certo", "✓ Caixa certa, conferida.");
     if (navigator.vibrate) navigator.vibrate(120);
@@ -1644,7 +1648,7 @@ async function abrirCamera(v, cartao) {
       parada = true;
       registrar(v, "C", confirmada, 2);
       desligar();
-      redesenhar(v, cartao);
+      atualizarDepois();
       resposta = { classe: "certo", texto: "✓ Caixa certa, conferida pelo código digitado." };
       if (navigator.vibrate) navigator.vibrate(120);
       bip("ok");
@@ -2717,6 +2721,7 @@ function acoesDaBusca(item, marca, refazer) {
     return [botao("btn verde", `Sim, parada ${v.parada}`, () => marcarSep("C", true)),
       botao("btn", "Voltar", () => { confirmandoBusca = null; refazer(); })];
   }
+  if (podeLer(v)) acoes.push(botao("btn amarelo", aba === "n" ? "Achei · ler código" : "Ler código", () => abrirCamera(v, null, depois)));
   acoes.push(botao("btn verde", aba === "n" ? "Achei · conferir" : "Conferir", () => {
     if (!repetidos.has(v.descricao)) return marcarSep("C", false);
     confirmandoBusca = v.indice;
@@ -2774,58 +2779,6 @@ function sobrasDaBusca(q, refazer) {
   return saida;
 }
 
-const ICONE_CAMERA = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h3l2-3h8l2 3h3v13H3z"/><circle cx="12" cy="13" r="4"/></svg>';
-
-// Câmera só para buscar: lê o primeiro código e devolve, não marca nada.
-async function lerCodigoNaBusca(achou) {
-  const quadro = el("div", "camera");
-  const video = el("video");
-  video.muted = true;
-  video.setAttribute("playsinline", "");
-  const painel = el("div", "painel");
-  const retorno = el("div", "retorno");
-  let fluxo = null;
-  const dizer = (classe, mensagem) => { retorno.className = "retorno " + classe; retorno.textContent = mensagem; };
-  const desligar = () => { if (fluxo) fluxo.getTracks().forEach((t) => t.stop()); };
-  const fechar = () => { desligar(); quadro.remove(); };
-  painel.append(el("div", "pergunta", "Buscar pelo código de barras"), retorno, botao("btn", "Fechar a câmera", fechar));
-  quadro.append(video, painel);
-  document.body.append(quadro);
-  liberarSom();
-  dizer("", "Abrindo a câmera...");
-  try {
-    fluxo = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
-    if (!quadro.isConnected) return desligar();
-    video.srcObject = fluxo;
-    await video.play();
-  } catch (e) {
-    return dizer("errado", "A câmera não abriu. Permita o uso da câmera ou digite o produto na busca.");
-  }
-  let leitor;
-  try {
-    leitor = await prepararLeitor();
-  } catch (e) {
-    desligar();
-    return dizer("errado", "O leitor não carregou: precisa de internet na primeira vez. Digite o produto na busca.");
-  }
-  dizer("", "Aponte para o código de barras do produto.");
-  while (quadro.isConnected) {
-    try {
-      const achados = video.readyState >= 2 ? await leitor.detect(video) : [];
-      if (achados.length && quadro.isConnected) {
-        if (navigator.vibrate) navigator.vibrate(80);
-        bip("ok");
-        fechar();
-        return achou(normalizarCodigo(achados[0].rawValue));
-      }
-    } catch (e) {
-      return dizer("errado", "O leitor falhou. Feche e digite o produto na busca.");
-    }
-    await new Promise((pronto) => setTimeout(pronto, 150));
-  }
-}
-
 function abrirBusca() {
   if (document.querySelector(".busca")) return;
   const fundo = el("div", "busca");
@@ -2872,11 +2825,8 @@ function abrirBusca() {
 
   const limpar = botao("busca-x", "✕", () => { campo.value = ""; desenhar(); campo.focus(); });
   limpar.setAttribute("aria-label", "Limpar a busca");
-  const ler = botao("busca-cam", "", () => lerCodigoNaBusca((codigo) => { campo.value = codigo; desenhar(); }));
-  ler.innerHTML = ICONE_CAMERA;
-  ler.setAttribute("aria-label", "Ler o código de barras");
   campo.oninput = desenhar;
-  caixa.append(icone, campo, limpar, ler);
+  caixa.append(icone, campo, limpar);
   cabeca.append(el("div", "marca", "Buscar na lista"), botao("trocar", "Fechar", fechar));
   rolagem.append(contagem, lista);
   fundo.append(cabeca, caixa, rolagem);
