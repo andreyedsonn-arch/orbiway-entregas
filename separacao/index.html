@@ -199,6 +199,26 @@
   .rc-cartao.sobra { border-color: #FF5C4D; background: #2A1210; }
   .rc-cartao.atencao { border-color: var(--amarelo); background: #2A2300; }
   .rc-cartao.avaria { border-color: var(--laranja); background: var(--laranja-fundo); }
+  .rc-cartao.amais { border-color: var(--laranja); background: var(--laranja-fundo); }
+  .rc-cartao.amais .tit { color: var(--laranja); }
+  .rc-conta { background: rgba(0, 0, 0, .38); border-radius: 12px; padding: 10px 14px 12px; margin: 8px 0 10px; }
+  .rc-conta .num { font-family: var(--titulo); font-size: 2.4rem; line-height: 1.15; font-weight: 700; }
+  .rc-conta .num small { font-size: 1.1rem; color: var(--suave); font-weight: 500; }
+  .rc-conta .num em { font-style: normal; color: var(--laranja); font-size: 1.5rem; margin-left: 8px; }
+  .rc-conta .fio { height: 8px; border-radius: 99px; background: var(--linha); overflow: hidden; margin: 6px 0 8px; }
+  .rc-conta .fio i { display: block; height: 100%; background: var(--verde); }
+  .rc-cartao.atencao .rc-conta .fio i { background: var(--amarelo); }
+  .rc-cartao.amais .rc-conta .fio i { background: var(--laranja); }
+  .rc-conta .sub { color: var(--suave); font-size: .9rem; }
+  .rc-cartao .pergunta { margin: 12px 0 0; font-weight: 700; }
+  .btn.laranja { background: var(--laranja); border-color: var(--laranja); color: #111; }
+  .lupa.som { font-size: 1.05rem; }
+  .rc-alvo { border: 1px solid var(--linha); border-left: 4px solid var(--amarelo); border-radius: 14px; padding: 12px 14px;
+    margin-bottom: 12px; background: var(--card); }
+  .rc-alvo .nome { font-weight: 700; font-size: 1.1rem; overflow-wrap: anywhere; }
+  .rc-alvo .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; color: var(--suave); }
+  .rc-alvo .chips b { border: 1px solid var(--linha); border-radius: 8px; padding: 4px 10px; color: var(--texto); font-size: .86rem; }
+  .rc-alvo .chips b.vol { background: #1F6FEB; border-color: #1F6FEB; font-size: 1.05rem; }
   .rc-cartao .tit { font-family: var(--titulo); letter-spacing: .14em; font-size: .78rem; text-transform: uppercase; }
   .rc-cartao .nome { font-weight: 700; font-size: 1.15rem; margin: 6px 0 4px; overflow-wrap: anywhere; }
   .rc-cartao .acoes-rc { display: flex; gap: 10px; margin-top: 10px; }
@@ -568,6 +588,61 @@ function lembrar(chave) {
   try { return JSON.parse(localStorage.getItem(chave) || "null"); } catch (e) { return null; }
 }
 
+// Bip pelo Web Audio, sem arquivo de som. O navegador só libera o áudio depois de um toque na página.
+const AudioDoNavegador = window.AudioContext || window.webkitAudioContext;
+let contextoSom = null;
+let somLigado = lembrar("orbiway:som") !== false;
+const BIPES = { ok: [[1760, 0.09]], atencao: [[1046, 0.14], [1046, 0.14]], erro: [[220, 0.45]] };
+const ultimoBip = {};
+
+function liberarSom() {
+  if (!AudioDoNavegador) return;
+  try {
+    if (!contextoSom) contextoSom = new AudioDoNavegador();
+    if (contextoSom.state === "suspended") contextoSom.resume();
+  } catch (e) { contextoSom = null; }
+}
+["touchstart", "pointerdown", "click"].forEach((nome) => document.addEventListener(nome, liberarSom, { passive: true }));
+
+function bip(tipo) {
+  if (!somLigado || !contextoSom || soAcompanha()) return;
+  try {
+    let t = contextoSom.currentTime;
+    BIPES[tipo].forEach(([frequencia, duracao]) => {
+      const onda = contextoSom.createOscillator(), ganho = contextoSom.createGain();
+      onda.type = tipo === "erro" ? "square" : "sine";
+      onda.frequency.value = frequencia;
+      ganho.gain.setValueAtTime(0.0001, t);
+      ganho.gain.exponentialRampToValueAtTime(0.25, t + 0.01);
+      ganho.gain.exponentialRampToValueAtTime(0.0001, t + duracao);
+      onda.connect(ganho);
+      ganho.connect(contextoSom.destination);
+      onda.start(t);
+      onda.stop(t + duracao + 0.02);
+      t += duracao + 0.1;
+    });
+  } catch (e) { /* sem áudio: só não toca */ }
+}
+
+// A câmera lê a mesma etiqueta a cada 150 ms: o aviso de erro não pode virar uma sirene.
+function bipLimitado(tipo) {
+  if (agora() - (ultimoBip[tipo] || 0) < 2) return;
+  ultimoBip[tipo] = agora();
+  bip(tipo);
+}
+
+function botaoSom() {
+  const b = botao("lupa som", somLigado ? "🔊" : "🔇", () => {
+    somLigado = !somLigado;
+    guardar("orbiway:som", somLigado);
+    b.textContent = somLigado ? "🔊" : "🔇";
+    liberarSom();
+    if (somLigado) bip("ok");
+  });
+  b.setAttribute("aria-label", somLigado ? "Desligar o som" : "Ligar o som");
+  return b;
+}
+
 const chaveSessao = (s) => `orbiway:sep:${rota.id}:${s.pa}:${s.pt}:${s.n.trim().toLowerCase()}`;
 
 function salvar() {
@@ -853,6 +928,7 @@ function cabecalho(marca, titulo, sub, entrada) {
     if (sub) textos.append(el("div", "sub", sub));
   }
   faixa.append(logo, textos);
+  if (!entrada && sessao && !soAcompanha() && (naLista || telaRec === "conferencia")) faixa.append(botaoSom());
   if (!entrada && sessao && (naLista || telaRec === "conferencia")) {
     const lupa = botao("lupa", "", abrirBusca);
     lupa.innerHTML = ICONE_LUPA;
@@ -1253,7 +1329,7 @@ function registrar(v, situacao, confirmada, porCodigo) {
   if (soAcompanha()) return;
   const marca = [situacao, Math.max(0, Math.round((agora() - sessao.i) * 10) / 10), confirmada ? 1 : 0];
   // O quinto campo só existe na leitura pelo código; sem ele, a marca foi feita na tela.
-  sessao.m[v.indice] = porCodigo ? [...marca, 1] : marca;
+  sessao.m[v.indice] = porCodigo ? [...marca, porCodigo === 2 ? 2 : 1] : marca;
   salvar();
   enfileirar(v, situacao === "C" ? "ok" : sessao.pa === "C" ? "nao_carregado" : "nao_encontrado", marca[1]);
 }
@@ -1368,7 +1444,7 @@ function cartaoDoVolume(v, solto) {
   if (marca) {
     const quando = hora(sessao.i + marca[1]);
     cartao.append(el("div", "situacao", marca[0] === "C"
-      ? `✓ conferido · ${sessao.n} · ${quando}${marca[2] ? ` · parada ${v.parada} confirmada` : ""}${marca[3] ? " · pelo código de barras" : ""}`
+      ? `✓ conferido · ${sessao.n} · ${quando}${marca[2] ? ` · parada ${v.parada} confirmada` : ""}${marca[3] === 2 ? " · pelo código digitado" : marca[3] ? " · pelo código de barras" : ""}`
       : `Marcado como ${faltaTexto()} · ${quando}`),
       botao("trocar", "Desfazer", () => {
         delete sessao.m[v.indice];
@@ -1457,6 +1533,29 @@ const nomeDaCaixa = (v) => `${v.descricao}${v.volumes > 1 ? ` · vol ${v.volume}
 
 const podeLer = (v) => !!(rota.b || {})[v.codigo] && !!navigator.mediaDevices;
 
+// Como terminam os códigos que a câmera aceita para esta caixa: o do volume, o do produto inteiro e, nos de 17 números
+// (EAN + volume + total), só o final do EAN de 13: os 4 últimos do código de 17 são volume e total e serviriam para qualquer produto.
+function finaisDaCaixa(v) {
+  const porVolume = (rota.b || {})[v.codigo] || {};
+  const codigos = [...(porVolume[String(v.volume)] || []), ...(porVolume["0"] || [])];
+  if (v.volumes > 1) Object.values(porVolume).flat().forEach((c) => { if (c.length === 17) codigos.push(c.slice(0, 13)); });
+  const finais = new Set();
+  codigos.forEach((c) => {
+    finais.add(c.length === 17 ? c.slice(9, 13) : c.slice(-4));
+  });
+  return [...finais].filter((f) => f.length === 4);
+}
+
+// Os 4 números digitados contra esta caixa: certa, de outra caixa da rota, quase (um número diferente) ou de nenhuma.
+function avaliarFinal(v, digitos) {
+  const meus = finaisDaCaixa(v);
+  if (meus.includes(digitos)) return { tipo: "certa" };
+  const outra = volumes.find((x) => !(x.codigo === v.codigo && (v.volumes <= 1 || x.volume === v.volume))
+    && finaisDaCaixa(x).includes(digitos));
+  if (outra) return { tipo: "outra", outra };
+  return { tipo: meus.some((f) => igualAteUm(f, digitos)) ? "quase" : "nenhuma" };
+}
+
 // Câmera de uma caixa só: marca quando o código lido é o dela, e fecha. Outra caixa é avisada e nada é marcado.
 async function abrirCamera(v, cartao) {
   if (soAcompanha()) return;
@@ -1467,15 +1566,16 @@ async function abrirCamera(v, cartao) {
   const painel = el("div", "painel");
   const retorno = el("div", "retorno");
   const escolha = el("div");
-  let fluxo = null, parada = false, ultimaCaixa = 0;
+  let fluxo = null, parada = false, pausada = false, ultimaCaixa = 0;
   const vistos = new Set();
   const dizer = (classe, mensagem) => { retorno.className = "retorno " + classe; retorno.textContent = mensagem; };
   const desligar = () => { if (fluxo) fluxo.getTracks().forEach((t) => t.stop()); };
   const fechar = () => { desligar(); quadro.remove(); };
   painel.append(el("div", "pergunta", `Parada ${v.parada} · ${nomeDaCaixa(v)}`), retorno, escolha,
-    botao("btn", "Fechar a câmera", fechar));
+    botao("btn amarelo", "⌨ Digitar os 4 últimos", () => digitar()), botao("btn", "Fechar a câmera", fechar));
   quadro.append(video, painel);
   document.body.append(quadro);
+  liberarSom();
   dizer("", "Abrindo a câmera...");
 
   const marcarLida = (confirmada) => {
@@ -1486,6 +1586,7 @@ async function abrirCamera(v, cartao) {
     escolha.innerHTML = "";
     dizer("certo", "✓ Caixa certa, conferida.");
     if (navigator.vibrate) navigator.vibrate(120);
+    bip("ok");
     setTimeout(() => quadro.remove(), 900);
   };
 
@@ -1496,17 +1597,108 @@ async function abrirCamera(v, cartao) {
   const aceitar = () => {
     if (!repetidos.has(v.descricao)) return marcarLida(false);
     parada = true;
+    bip("atencao");
     dizer("atencao", `Este produto vai em mais de uma parada. Esta caixa é da parada ${v.parada}?`);
     escolha.append(botao("btn verde", `Sim, parada ${v.parada}`, () => marcarLida(true)),
       botao("btn", "Não é", fechar));
   };
 
+  const erroDaLeitura = (mensagem) => { dizer("errado", mensagem); bipLimitado("erro"); };
+
+  // Etiqueta que não lê: os 4 últimos números do código, comparados só com os códigos que a câmera aceitaria nesta caixa.
+  function digitar() {
+    pausada = true;
+    let digitos = "", fim = false, resposta = null;
+    const fundo = el("div", "rc-digitando");
+    const cabeca = el("header");
+    const voltar = () => { fundo.remove(); pausada = false; };
+    cabeca.append(el("div", "marca", `${PAPEIS[sessao.pa]} · ${sessao.n}`), botao("trocar", "Voltar para a câmera", voltar));
+    const rolagem = el("div", "rolagem");
+    const base = el("div", "base");
+    fundo.append(cabeca, rolagem, base);
+    document.body.append(fundo);
+
+    const concluir = (confirmada) => {
+      fim = true;
+      parada = true;
+      registrar(v, "C", confirmada, 2);
+      desligar();
+      redesenhar(v, cartao);
+      resposta = { classe: "certo", texto: "✓ Caixa certa, conferida pelo código digitado." };
+      if (navigator.vibrate) navigator.vibrate(120);
+      bip("ok");
+      desenhar();
+      setTimeout(() => { fundo.remove(); quadro.remove(); }, 900);
+    };
+
+    const avaliar = () => {
+      const veredito = avaliarFinal(v, digitos);
+      if (veredito.tipo === "certa") {
+        if (!repetidos.has(v.descricao)) return concluir(false);
+        bip("atencao");
+        resposta = { classe: "atencao", texto: `Este produto vai em mais de uma parada. Esta caixa é da parada ${v.parada}?`,
+          acoes: [botao("btn verde", `Sim, parada ${v.parada}`, () => concluir(true)),
+            botao("btn", "Não é", () => { digitos = ""; resposta = null; desenhar(); })] };
+        return desenhar();
+      }
+      bip(veredito.tipo === "quase" ? "atencao" : "erro");
+      if (veredito.tipo === "outra") {
+        const outra = veredito.outra;
+        resposta = { classe: "errado", forte: "Não é esta caixa.",
+          texto: `Termina em ${digitos} é o ${nomeDaCaixa(outra)} · parada ${outra.parada}. Nada foi marcado.` };
+      } else if (veredito.tipo === "quase") {
+        resposta = { classe: "atencao", texto: "Quase: confira a etiqueta de novo." };
+      } else {
+        resposta = { classe: "errado", texto: `Nenhuma caixa desta rota termina em ${digitos}. Confira a etiqueta.` };
+      }
+      desenhar();
+    };
+
+    function desenhar() {
+      rolagem.innerHTML = "";
+      const alvo = el("div", "rc-alvo");
+      const chips = el("div", "chips");
+      chips.append(el("b", "", `Parada ${v.parada}`), v.volumes > 1 ? el("b", "vol", `Vol ${v.volume}/${v.volumes}`) : "",
+        el("span", "", `orç. ${v.orcamento}`));
+      alvo.append(el("div", "nome", v.descricao), chips);
+      const mostrador = el("div", "digitos");
+      mostrador.append(el("b", "", digitos.padEnd(4, "·").split("").join(" ")), el("span", "", "4 últimos números"));
+      rolagem.append(alvo, mostrador);
+      if (resposta) {
+        const caixa = el("div", "retorno " + resposta.classe);
+        if (resposta.forte) caixa.append(el("b", "", resposta.forte), el("br"));
+        caixa.append(resposta.texto);
+        rolagem.append(caixa);
+        (resposta.acoes || []).forEach((a) => rolagem.append(a));
+      }
+      base.innerHTML = "";
+      const teclado = el("div", "teclado");
+      ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "✓"].forEach((t) => {
+        teclado.append(botao("tecla", t, () => {
+          if (fim) return;
+          if (t === "⌫") { digitos = digitos.slice(0, -1); resposta = null; return desenhar(); }
+          if (t === "✓") { if (digitos.length === 4 && !resposta) avaliar(); return; }
+          if (digitos.length >= 4) {
+            if (!resposta) return;
+            digitos = "";
+          }
+          digitos += t;
+          resposta = null;
+          if (digitos.length === 4) return avaliar();
+          desenhar();
+        }));
+      });
+      base.append(teclado);
+    }
+    desenhar();
+  }
+
   const tratar = (r) => {
     if (r.tipo === "caixa") {
       ultimaCaixa = agora();
-      if (!r.caixas.length) return dizer("errado", "Esse volume não está nesta rota. Confira a caixa.");
+      if (!r.caixas.length) return erroDaLeitura("Esse volume não está nesta rota. Confira a caixa.");
       if (!r.caixas.some(mesmaCaixa)) {
-        return dizer("errado", `Não é esta caixa. Você leu: ${nomeDaCaixa(r.caixas[0])}.`);
+        return erroDaLeitura(`Não é esta caixa. Você leu: ${nomeDaCaixa(r.caixas[0])}.`);
       }
       return aceitar();
     }
@@ -1514,9 +1706,9 @@ async function abrirCamera(v, cartao) {
     if (agora() - ultimaCaixa < 3) return;
     // EAN do produto de vários volumes: vale para o volume aberto na tela.
     if (r.tipo === "produto" && r.caixas.some((x) => x.codigo === v.codigo)) return aceitar();
-    if (r.tipo === "produto") return dizer("errado", `Não é este produto. Você leu: ${r.caixas[0] ? r.caixas[0].descricao : "outro produto"}.`);
+    if (r.tipo === "produto") return erroDaLeitura(`Não é este produto. Você leu: ${r.caixas[0] ? r.caixas[0].descricao : "outro produto"}.`);
     guardarLeitura(v, normalizarCodigo(r.bruto), r.formato, vistos);
-    return dizer("errado", "Esse código não é de nenhuma caixa desta rota. Etiqueta de série ou de transporte não serve: procure o código do produto (13 ou 17 números) e leia; ou feche e use Conferir.");
+    return erroDaLeitura("Esse código não é de nenhuma caixa desta rota. Etiqueta de série ou de transporte não serve: procure o código do produto (13 ou 17 números) e leia; ou feche e use Conferir.");
   };
 
   try {
@@ -1527,7 +1719,7 @@ async function abrirCamera(v, cartao) {
     video.srcObject = fluxo;
     await video.play();
   } catch (e) {
-    return dizer("errado", "A câmera não abriu. Permita o uso da câmera ou abra o link no Chrome ou no Safari. Feche e use Conferir.");
+    return dizer("errado", "A câmera não abriu. Permita o uso da câmera ou abra o link no Chrome ou no Safari. Digite os 4 últimos números, ou feche e use Conferir.");
   }
   dizer("", "Preparando o leitor...");
   let leitor;
@@ -1537,14 +1729,14 @@ async function abrirCamera(v, cartao) {
     desligar();
     return dizer("errado", "O leitor não carregou: precisa de internet na primeira vez. Feche e use Conferir.");
   }
-  dizer("", "Aponte para o código de barras desta caixa.");
+  dizer("", "Procurando o código de barras… Etiqueta rasgada ou que não lê? Digite os 4 últimos números.");
   while (quadro.isConnected && !parada) {
     try {
       const achados = video.readyState >= 2 ? await leitor.detect(video) : [];
       // Numa imagem com vários códigos vale o que mais se aproxima desta caixa.
       const lidos = achados.map((c) => ({ ...acharCaixas(volumes, rota.b, c.rawValue), bruto: c.rawValue, formato: c.format }))
         .sort((a, b) => peso(b) - peso(a));
-      if (lidos.length && quadro.isConnected && !parada) tratar(lidos[0]);
+      if (lidos.length && quadro.isConnected && !parada && !pausada) tratar(lidos[0]);
     } catch (e) {
       dizer("errado", "O leitor falhou. Feche e use Conferir.");
     }
@@ -1930,7 +2122,7 @@ function tratarLeitura(bruto, formato, codigo) {
   }
   ultimaCaixaRec = agora();
   const proximo = proximoDoProduto(r.caixas);
-  if (!proximo) return jaChegouTudo(r.caixas);
+  if (!proximo) return jaChegouTudo(r.caixas, codigo, formato);
   conferirRec(proximo, 1);
   mostrarConferido(proximo);
 }
@@ -1942,6 +2134,7 @@ function conferirRec(v, como, avaria) {
   salvar();
   empurrarRec(ids[v.indice], avaria ? "avariado" : "ok", segundos, como);
   if (navigator.vibrate) navigator.vibrate(120);
+  if (como < 3 && !avaria) bip("ok");
   atualizarRec();
 }
 
@@ -2016,6 +2209,7 @@ const textoDoEcom = (v) => `${v.ocorrencia}${v.dias !== null && v.dias !== undef
 function naoEDestaCarga(codigo, formato, bruto) {
   guardarSobra(codigo, formato);
   if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
+  bip("erro");
   const achou = (sessao.z || {})[codigo] ? [] : candidatosEcom(bruto);
   pintarCartao(achou.length ? cartaoEcom(codigo, achou) : cartaoSobra(codigo));
 }
@@ -2069,12 +2263,97 @@ function negarEcom(codigo) {
   atualizarRec();
 }
 
-function jaChegouTudo(caixas) {
-  const feitas = caixas.filter((v) => chegou(v.indice)).length;
+// As caixas do mesmo produto na carga inteira, em todos os orçamentos: as mesmas que a leitura usa para escolher a próxima.
+const doMesmoProduto = (v) => volumes.filter((x) => x.codigo === v.codigo && (v.volumes <= 1 || x.volume === v.volume));
+const grupoDaCaixa = (v) => v.codigo + "|" + (v.volumes > 1 ? v.volume : 0);
+const aMaisDoGrupo = (v) => (sessao.q || []).filter((q) => volumes[q[3]] && grupoDaCaixa(volumes[q[3]]) === grupoDaCaixa(v)).length;
+
+// "N de T" grande com a barra embaixo: serve para 3 unidades ou para 120.
+function contadorDoProduto(caixas, aMais, nota) {
+  const feitas = caixas.filter((x) => chegou(x.indice)).length;
+  const falta = caixas.length - feitas;
+  const numero = el("div", "num");
+  numero.append(String(feitas), el("small", "", " de "), String(caixas.length));
+  if (aMais) numero.append(el("em", "", `+${aMais}`));
+  const fio = el("div", "fio");
+  const cheio = el("i");
+  cheio.style.width = (caixas.length ? (100 * feitas) / caixas.length : 0) + "%";
+  fio.append(cheio);
+  const bloco = el("div", "rc-conta");
+  bloco.append(numero, fio, el("div", "sub", nota || `deste produto nesta carga · ${falta ? (falta === 1 ? "falta 1" : `faltam ${falta}`) : "produto completo"}`));
+  return bloco;
+}
+
+// Todas as caixas do produto já chegaram. A primeira leitura de novo pergunta; depois de confirmado, as seguintes do
+// mesmo produto contam como a mais sozinhas.
+function jaChegouTudo(caixas, codigo, formato) {
+  const confirmados = sessao.k || (sessao.k = {});
+  if (confirmados[grupoDaCaixa(caixas[0])]) return registrarAMais(caixas, codigo, formato);
+  bip("atencao");
   const cartao = el("div", "rc-cartao atencao");
-  cartao.append(el("div", "tit", "! Já chegou tudo deste produto"),
-    el("div", "", `${nomeDoVolume(caixas[0])} · ${feitas} de ${caixas.length} · mesma caixa lida duas vezes?`));
+  cartao.append(el("div", "tit", "! Já chegou tudo deste produto"), el("div", "nome", nomeDoVolume(caixas[0])),
+    contadorDoProduto(caixas, 0, "nada foi marcado agora"), el("div", "pergunta", "Mesma caixa ou veio a mais?"));
+  const acoes = el("div", "acoes-rc");
+  acoes.append(botao("btn", "Mesma caixa", () => { const lugar = document.getElementById("rc-cartao"); if (lugar) lugar.innerHTML = ""; }),
+    botao("btn laranja", "Veio a mais", () => {
+      confirmados[grupoDaCaixa(caixas[0])] = 1;
+      salvar();
+      registrarAMais(caixas, codigo, formato);
+    }));
+  cartao.append(acoes);
   pintarCartao(cartao);
+}
+
+// Uma leitura por bipe, sem tirar repetido pelo código. Vai para a nuvem só com o código do produto, como a sobra.
+function registrarAMais(caixas, codigo, formato) {
+  if (soAcompanha()) return;
+  const lista = sessao.q || (sessao.q = []);
+  if (lista.length >= MAX_LEITURAS) {
+    bip("erro");
+    return pintarCartao(el("div", "rc-cartao sobra", `Já são ${MAX_LEITURAS} caixas a mais neste celular. Avise o responsável.`));
+  }
+  const segundos = segundosAgora();
+  lista.push([codigo.slice(0, 60), String(formato || "").slice(0, 20), segundos, caixas[0].indice]);
+  salvar();
+  leituraRec("amais", codigo, formato, segundos);
+  if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
+  bip("atencao");
+  atualizarRec();
+  mostrarAMais(caixas);
+}
+
+function mostrarAMais(caixas) {
+  const cartao = el("div", "rc-cartao amais");
+  cartao.append(el("div", "tit", "+ Veio a mais"), el("div", "nome", nomeDoVolume(caixas[0])),
+    contadorDoProduto(caixas, aMaisDoGrupo(caixas[0]), "a mais que o romaneio · conta como sobra no chamado"));
+  cartao.append(botao("btn", "Desfazer o último", () => desfazerAMais(caixas)));
+  pintarCartao(cartao);
+}
+
+function desfazerAMais(caixas) {
+  const lista = sessao.q || [];
+  const i = lista.map((q) => (volumes[q[3]] ? grupoDaCaixa(volumes[q[3]]) : "")).lastIndexOf(grupoDaCaixa(caixas[0]));
+  if (i < 0) return;
+  const [codigo, formato] = lista.splice(i, 1)[0];
+  salvar();
+  leituraRec("amais_desfeito", codigo, formato, segundosAgora());
+  atualizarRec();
+  if (aMaisDoGrupo(caixas[0])) return mostrarAMais(caixas);
+  // Sem nada a mais, a próxima leitura volta a perguntar.
+  if (sessao.k) delete sessao.k[grupoDaCaixa(caixas[0])];
+  salvar();
+  pintarCartao(el("div", "rc-cartao atencao", "Desfeito: nada a mais deste produto."));
+}
+
+// Leitura que não é uma caixa do romaneio (sobra ou a mais): o volume diz qual das duas é.
+function leituraRec(volume, codigo, formato, segundos) {
+  const rt = tempoReal();
+  if (!rt) return;
+  empilhar({ u: rt.u, k: rt.k, f: "registrar_leitura", c: { p_link: rt.l, p_volume: volume,
+    p_codigo: codigo.slice(0, 60), p_formato: String(formato || "").slice(0, 20), p_pessoa: sessao.n,
+    p_aparelho: aparelho(), p_papel: "recebimento", p_lido_em: new Date(Math.round((sessao.i + segundos) * 1000)).toISOString() } });
+  guardar("orbiway:fila", fila);
+  enviarFila();
 }
 
 function pintarCartao(cartao) {
@@ -2085,15 +2364,12 @@ function pintarCartao(cartao) {
 }
 
 function mostrarConferido(v, daLista) {
-  const unidade = volumes.filter((x) => x.parada === v.parada && x.orcamento === v.orcamento && x.cd === v.cd
-    && x.descricao === v.descricao && x.unidade === v.unidade);
-  const faltam = unidade.filter((x) => !chegou(x.indice)).length;
   const marca = sessao.m[v.indice];
   const avaria = marca && marca[0] === "A";
   const cartao = el("div", `rc-cartao ${avaria ? "avaria" : CLASSE_DO_DESTINO[v.cd] === "entrega" ? "" : CLASSE_DO_DESTINO[v.cd]}`);
-  cartao.append(el("div", "tit", avaria ? "✓ Volume com avaria" : "✓ Volume conferido"), el("div", "nome", nomeDoVolume(v)));
-  const lugar = [lugarDoVolume(v), v.orcamento ? `orçamento ${v.orcamento}` : "",
-    faltam ? `faltam ${quantos(faltam, "volume", "volumes")} deste produto` : "produto completo"].filter(Boolean).join(" · ");
+  cartao.append(el("div", "tit", avaria ? "✓ Volume com avaria" : "✓ Volume conferido"), el("div", "nome", nomeDoVolume(v)),
+    contadorDoProduto(doMesmoProduto(v), aMaisDoGrupo(v)));
+  const lugar = [lugarDoVolume(v), v.orcamento ? `orçamento ${v.orcamento}` : ""].filter(Boolean).join(" · ");
   cartao.append(el("div", "", lugar), el("span", "rc-destino " + CLASSE_DO_DESTINO[v.cd], DESTINOS[v.cd]));
   const acoes = el("div", "acoes-rc");
   if (!avaria) acoes.append(botao("btn nao", "Avariado", () => { conferirRec(v, marca ? marca[3] : 3, true); mostrarConferido(v); }));
@@ -2112,7 +2388,8 @@ function atualizarRec() {
   progresso.innerHTML = "";
   const contagem = el("div", "contagem");
   contagem.append(el("span", "", `${feitos} de ${quantos(volumes.length, "volume", "volumes")}`),
-    el("span", feitos < volumes.length ? "falta" : "", feitos < volumes.length ? `faltam ${volumes.length - feitos}` : "tudo chegou"));
+    el("span", feitos < volumes.length ? "falta" : "", (feitos < volumes.length ? `faltam ${volumes.length - feitos}` : "tudo chegou")
+      + ((sessao.q || []).length ? ` · +${(sessao.q || []).length} a mais` : "")));
   const barra = el("div", "barra");
   const cheio = el("i");
   cheio.style.width = (volumes.length ? (100 * feitos) / volumes.length : 0) + "%";
@@ -2562,7 +2839,8 @@ function telaDigitarRec() {
 function resumoDaDescarga() {
   const marcas = [...volumes, ...ecomVols].filter((v) => sessao.m[v.indice]).map((v) => [v.indice, ...sessao.m[v.indice]]);
   const sobras = sessao.x || [];
-  return { marcas, faltaram: volumes.filter((v) => !chegou(v.indice)),
+  const aMais = sessao.q || [];
+  return { aMais, marcas, faltaram: volumes.filter((v) => !chegou(v.indice)),
            avariados: volumes.filter((v) => sessao.m[v.indice] && sessao.m[v.indice][0] === "A"),
            ecom: ecomVols.filter((v) => marcaChegou(sessao.m[v.indice])),
            sobras, semConfirmar: sobras.filter((x) => !((sessao.y || {})[x[0]] || []).length) };
@@ -2570,7 +2848,8 @@ function resumoDaDescarga() {
 
 async function mensagemRec(r) {
   const pacote = { v: 1, id: rota.id, d: rota.d, r: rota.r, n: sessao.n, i: sessao.i, f: sessao.f, m: r.marcas,
-                   x: r.sobras.length ? r.sobras : undefined };
+                   // A caixa a mais vai junto com as sobras, no mesmo formato, com "amais" no lugar do formato da etiqueta.
+                   x: r.sobras.length || r.aMais.length ? [...r.sobras, ...r.aMais.map(([c, , s]) => [c, "amais", s])] : undefined };
   const bytes = new TextEncoder().encode(JSON.stringify(pacote));
   const codigo = "ORR1." + bytesParaB64url(await passarPorStream(bytes, new CompressionStream("deflate")));
   return [`Orbiway: recebimento da carga ${rota.r} (${dataCurta(rota.d)})`, sessao.n,
@@ -2600,6 +2879,7 @@ async function telaResumoRec() {
   const onde = (v) => `${nomeDoVolume(v)} · ${lugarDoVolume(v)}${v.orcamento ? " · orç. " + v.orcamento : ""}`;
   lista("Faltaram", r.faltaram.map(onde));
   lista("Sobraram", r.semConfirmar.map((x) => `Código ${x[0]}`));
+  lista("Vieram a mais", r.aMais.map((q) => `${volumes[q[3]] ? nomeDoVolume(volumes[q[3]]) : "Código " + q[0]} · lida ${hora(sessao.i + q[2])}`));
   lista("Chegaram do e-commerce", r.ecom.map((v) => `${nomeDoVolume(v)} · orç. ${v.orcamento}`));
   lista("Chegaram com avaria", r.avariados.map(onde));
   rodape.className = "rodape";
