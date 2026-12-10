@@ -271,7 +271,6 @@
     background: #1D1A06; border-radius: 12px; padding: 14px 16px; margin-top: 10px; }
   .nome-escolhido.ok { border-color: var(--verde); background: #0B1A12; }
   .nome-escolhido b { font-family: var(--titulo); font-size: 1.1rem; }
-  .pin-casas { display: flex; justify-content: center; gap: 12px; margin: 8px 0 14px; }
   .casa { width: 52px; height: 52px; border: 2px solid var(--linha); border-radius: 12px; display: flex; align-items: center;
     justify-content: center; font-size: 1.6rem; color: var(--texto); }
   .casa.cheia { border-color: var(--amarelo); }
@@ -338,9 +337,50 @@
   .rc-sobra .rc-cand { margin-top: 10px; }
   .rc-sobra .acoes-rc { display: flex; gap: 10px; margin-top: 10px; }
   .rc-sobra .acoes-rc .btn { min-height: 38px; font-size: .86rem; margin: 0; }
+  /* Vidro fumê: as 4 casas do PIN e dos 4 últimos se fundem numa cápsula quando o número bate. */
+  .vidro { background: linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,.02)); border-color: rgba(255,255,255,.14);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 8px 18px rgba(0,0,0,.55); }
+  .fusao { position: relative; height: 60px; margin: 8px 0 14px; }
+  .fusao-goo, .fusao-casas { position: absolute; inset: 0; }
+  .fusao-bolha, .fusao-casas .casa { position: absolute; top: 4px; left: 50%; margin-left: -26px; transform: translateX(var(--x)); }
+  .fusao-bolha { width: 52px; height: 52px; border-radius: 14px; background: #1C1D23;
+    transition: transform .45s cubic-bezier(.6,0,.3,1), background .25s; }
+  .fusao-capsula { position: absolute; top: 4px; left: 50%; width: 240px; height: 52px; margin-left: -120px; border-radius: 28px;
+    background: var(--verde); transform: scaleX(0); transition: transform .4s .25s cubic-bezier(.5,0,.2,1.2); }
+  .fusao-casas { transition: opacity .2s; }
+  .fusao-texto { position: absolute; left: 0; right: 0; top: 4px; height: 52px; display: flex; align-items: center; justify-content: center;
+    color: #06240F; font-weight: 800; font-size: 1.05rem; opacity: 0; transition: opacity .2s .55s; pointer-events: none; }
+  /* O filtro só liga na hora de fundir: parado, as casas vizinhas grudariam. */
+  .fusao.fundiu .fusao-goo { filter: url(#orbiway-goo); }
+  .fusao.fundiu .fusao-bolha { transform: translateX(0) scale(.9); background: var(--verde); }
+  .fusao.fundiu .fusao-capsula { transform: scaleX(1); }
+  .fusao.fundiu .fusao-casas { opacity: 0; }
+  .fusao.fundiu .fusao-texto { opacity: 1; }
+  .fusao.tremeu { animation: tremer .4s; }
+  .fusao.tremeu .fusao-bolha { background: #4A1A1F; }
+  .fusao.tremeu .casa { border-color: #E5484D; }
+  @keyframes tremer { 25% { transform: translateX(-7px); } 75% { transform: translateX(7px); } }
+  /* Terminar descarga com falta: o botão se divide em Voltar e Terminar, e só o segundo toque termina. */
+  .divide-aviso { text-align: center; color: var(--amarelo); font-weight: 700; font-size: .9rem; min-height: 0; }
+  .divide-aviso:not(:empty) { margin-bottom: 8px; }
+  .divide-par { position: relative; height: 50px; filter: url(#orbiway-goo-nitido); }
+  .divide-par .btn { position: absolute; top: 0; left: 0; margin: 0; min-height: 50px; height: 50px;
+    transition: left .45s cubic-bezier(.5,0,.2,1.2), width .45s cubic-bezier(.5,0,.2,1.2), background .25s, color .25s; }
+  .divide-par .divide-b { background: #E5484D; border-color: #E5484D; color: #fff; opacity: 0; pointer-events: none; }
+  .divide.aberto .divide-a { width: 47%; background: #1C1D23; border-color: var(--linha); color: var(--texto); }
+  .divide.aberto .divide-b { left: 53%; width: 47%; opacity: 1; pointer-events: auto; }
+  .divide + .btn { margin-top: 12px; }
+  @media (prefers-reduced-motion: reduce) {
+    .fusao *, .divide-par .btn { transition: none !important; }
+    .fusao.tremeu { animation: none; }
+  }
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="orbiway-goo"><feGaussianBlur in="SourceGraphic" stdDeviation="7"/><feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9"/></filter>
+  <filter id="orbiway-goo-nitido"><feGaussianBlur in="SourceGraphic" stdDeviation="6"/><feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -8" result="gota"/><feComposite in="SourceGraphic" in2="gota" operator="atop"/></filter>
+</svg>
 <header class="topo"><div class="dentro" id="topo"><div class="marca">Orbiway · CD4</div></div></header>
 <main id="app"><div class="caixa">Carregando a rota...</div></main>
 <footer class="rodape-marca"><img src="logo.webp" alt="" onerror="this.remove()"><span>Armazém Paraíba · CD4</span></footer>
@@ -1012,13 +1052,43 @@ async function verificarPin(nome, pin, pelaNuvem) {
   return resposta === "ok" ? "ok" : resposta === "travado" ? "travado" : "errado";
 }
 
+// Quatro casas de vidro. Mostram `marcas` (o que vai em cada casa) e se fundem numa cápsula verde quando o número bate.
+const POSICOES_DAS_CASAS = [-96, -32, 32, 96];
+function casasDeVidro(marcas) {
+  const fusao = el("div", "fusao");
+  const goo = el("div", "fusao-goo");
+  const casas = el("div", "fusao-casas");
+  POSICOES_DAS_CASAS.forEach((x, i) => {
+    const bolha = el("span", "fusao-bolha");
+    const casa = el("span", "casa vidro" + (i < marcas.length ? " cheia" : i === marcas.length ? " vez" : ""), marcas[i] || "");
+    bolha.style.setProperty("--x", x + "px");
+    casa.style.setProperty("--x", x + "px");
+    goo.append(bolha);
+    casas.append(casa);
+  });
+  goo.append(el("span", "fusao-capsula"));
+  fusao.append(goo, casas, el("div", "fusao-texto"));
+  return fusao;
+}
+function fundirCasas(fusao, texto) {
+  if (!fusao) return;
+  fusao.querySelector(".fusao-texto").textContent = "✓ " + texto;
+  fusao.classList.add("fundiu");
+}
+function tremerCasas(fusao) {
+  if (fusao) fusao.classList.add("tremeu");
+}
+// Tempo para ver a fusão antes de seguir para a próxima tela.
+const TEMPO_DA_FUSAO = 750;
+
 // Quatro casas e o teclado numérico. Chama aoCerto(pin) quando o PIN bate.
 function tecladoDoPin(destino, nome, aoCerto, pelaNuvem) {
-  let digitos = "", aviso = "", ocupado = false, soltar = null;
+  let digitos = "", aviso = "", ocupado = false, soltar = null, errou = false;
   const desenhar = () => {
     destino.innerHTML = "";
-    const casas = el("div", "pin-casas");
-    for (let i = 0; i < 4; i++) casas.append(el("span", "casa" + (i < digitos.length ? " cheia" : i === digitos.length ? " vez" : ""), i < digitos.length ? "•" : ""));
+    const casas = casasDeVidro("•".repeat(digitos.length));
+    if (errou) tremerCasas(casas);
+    errou = false;
     const espera = minutosDeTrava();
     destino.append(el("div", "rotulo", `PIN de ${nome}`), casas);
     if (espera) {
@@ -1036,6 +1106,7 @@ function tecladoDoPin(destino, nome, aoCerto, pelaNuvem) {
     destino.append(teclado);
   };
   const digitou = async (t) => {
+    if (ocupado) return;
     aviso = "";
     if (t === "⌫") digitos = digitos.slice(0, -1);
     else if (t !== "✓" && digitos.length < 4) digitos += t;
@@ -1043,10 +1114,16 @@ function tecladoDoPin(destino, nome, aoCerto, pelaNuvem) {
     ocupado = true;
     desenhar();
     const pin = digitos;
-    digitos = "";
     const r = await verificarPin(nome, pin, pelaNuvem);
+    if (r === "ok") {
+      zerarErrosDePin();
+      fundirCasas(destino.querySelector(".fusao"), "PIN aceito");
+      if (navigator.vibrate) navigator.vibrate(60);
+      return setTimeout(() => aoCerto(pin), TEMPO_DA_FUSAO);
+    }
+    digitos = "";
     ocupado = false;
-    if (r === "ok") { zerarErrosDePin(); return aoCerto(pin); }
+    errou = true;
     if (r === "offline") aviso = "Sem internet: este nome não está na lista deste link.";
     else if (r === "travado") aviso = `Muitos erros. Tente de novo em ${MINUTOS_DA_TRAVA} min.`;
     else { contarErroDePin(); aviso = "PIN errado."; }
@@ -1645,7 +1722,7 @@ async function abrirCamera(v, cartao, depoisDaBusca) {
   // Etiqueta que não lê: os 4 últimos números do código, comparados só com os códigos que a câmera aceitaria nesta caixa.
   function digitar() {
     pausada = true;
-    let digitos = "", fim = false, resposta = null;
+    let digitos = "", fim = false, resposta = null, efeito = "";
     const fundo = el("div", "rc-digitando");
     const cabeca = el("header");
     const voltar = () => { fundo.remove(); pausada = false; };
@@ -1662,10 +1739,11 @@ async function abrirCamera(v, cartao, depoisDaBusca) {
       desligar();
       atualizarDepois();
       resposta = { classe: "certo", texto: "✓ Caixa certa, conferida pelo código digitado." };
+      efeito = "fundir";
       if (navigator.vibrate) navigator.vibrate(120);
       bip("ok");
       desenhar();
-      setTimeout(() => { fundo.remove(); quadro.remove(); }, 900);
+      setTimeout(() => { fundo.remove(); quadro.remove(); }, TEMPO_DA_FUSAO + 250);
     };
 
     const avaliar = () => {
@@ -1679,6 +1757,7 @@ async function abrirCamera(v, cartao, depoisDaBusca) {
         return desenhar();
       }
       bip(veredito.tipo === "quase" ? "atencao" : "erro");
+      efeito = "tremer";
       if (veredito.tipo === "outra") {
         const outra = veredito.outra;
         resposta = { classe: "errado", forte: "Não é esta caixa.",
@@ -1698,9 +1777,11 @@ async function abrirCamera(v, cartao, depoisDaBusca) {
       chips.append(el("b", "", `Parada ${v.parada}`), v.volumes > 1 ? el("b", "vol", `Vol ${v.volume}/${v.volumes}`) : "",
         el("span", "", `orç. ${v.orcamento}`));
       alvo.append(el("div", "nome", v.descricao), chips);
-      const mostrador = el("div", "digitos");
-      mostrador.append(el("b", "", digitos.padEnd(4, "·").split("").join(" ")), el("span", "", "4 últimos números"));
-      rolagem.append(alvo, mostrador);
+      const casas = casasDeVidro(digitos);
+      rolagem.append(alvo, el("div", "rotulo", "4 últimos números"), casas);
+      if (efeito === "fundir") fundirCasas(casas, "Conferido");
+      else if (efeito === "tremer") tremerCasas(casas);
+      efeito = "";
       if (resposta) {
         const caixa = el("div", "retorno " + resposta.classe);
         if (resposta.forte) caixa.append(el("b", "", resposta.forte), el("br"));
@@ -2887,7 +2968,7 @@ const produtosParecidos = (final) => [...new Set(volumes.filter((v) => v.destaqu
 
 function telaDigitarRec() {
   if (camRec) camRec.pausada = true;
-  let digitos = "";
+  let digitos = "", conferindo = false;
   const fundo = el("div", "rc-digitando");
   const cabeca = el("header");
   cabeca.append(el("div", "marca", `Recebimento · ${sessao.n}`), botao("trocar", "Fechar", fechar));
@@ -2929,9 +3010,15 @@ function telaDigitarRec() {
     no.append(orcs);
     if (proximo) {
       no.append(botao("btn amarelo", proximo.orcamento ? `Conferir orç. ${proximo.orcamento}` : "Conferir · estoque", () => {
-        fechar();
-        conferirRec(proximo, 2);
-        mostrarConferido(proximo, true);
+        if (conferindo) return;
+        conferindo = true;
+        fundirCasas(rolagem.querySelector(".fusao"), "Conferido");
+        rolagem.scrollTo({ top: 0, behavior: "smooth" });
+        setTimeout(() => {
+          fechar();
+          conferirRec(proximo, 2);
+          mostrarConferido(proximo, true);
+        }, TEMPO_DA_FUSAO);
       }));
     }
     return no;
@@ -2939,11 +3026,11 @@ function telaDigitarRec() {
 
   function desenhar() {
     rolagem.innerHTML = "";
-    const mostrador = el("div", "digitos");
-    mostrador.append(el("b", "", digitos.padEnd(4, "·").split("").join(" ")), el("span", "", "4 últimos números"));
-    rolagem.append(mostrador);
+    const casas = casasDeVidro(digitos);
+    rolagem.append(el("div", "rotulo", "4 últimos números"), casas);
     if (digitos.length === 4) {
       const exatos = produtosDoFinal(digitos);
+      if (!exatos.length) tremerCasas(casas);
       rolagem.append(el("div", "rotulo", `Nesta carga, termina em ${digitos}`));
       if (!exatos.length) rolagem.append(el("div", "caixa vazia", `Nenhum produto desta carga termina em ${digitos}.`));
       exatos.forEach((p) => rolagem.append(bloco(p, {})));
@@ -2957,6 +3044,7 @@ function telaDigitarRec() {
     const teclado = el("div", "teclado");
     ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "✓"].forEach((t) => {
       teclado.append(botao("tecla", t, () => {
+        if (conferindo) return;
         if (t === "⌫") digitos = digitos.slice(0, -1);
         else if (t === "✓") { if (digitos.length < 4) return; }
         else if (digitos.length < 4) digitos += t;
@@ -2991,6 +3079,22 @@ async function mensagemRec(r) {
           `${r.marcas.filter((m) => m[0] < volumes.length).length} de ${quantos(volumes.length, "volume", "volumes")} conferidos`, "", codigo].join("\n");
 }
 
+function botaoQueDivide(rotulo, aviso, aoConfirmar) {
+  const bloco = el("div", "divide");
+  const texto = el("div", "divide-aviso");
+  const par = el("div", "divide-par");
+  const primeiro = botao("btn amarelo divide-a", rotulo, () => {
+    const aberto = bloco.classList.toggle("aberto");
+    primeiro.textContent = aberto ? "Voltar" : rotulo;
+    texto.textContent = aberto ? aviso : "";
+    if (aberto && navigator.vibrate) navigator.vibrate(40);
+  });
+  const segundo = botao("btn divide-b", "Terminar", () => { if (bloco.classList.contains("aberto")) aoConfirmar(); });
+  par.append(segundo, primeiro);
+  bloco.append(texto, par);
+  return bloco;
+}
+
 async function telaResumoRec() {
   naLista = false;
   telaRec = "resumo";
@@ -3020,12 +3124,18 @@ async function telaResumoRec() {
   rodape.className = "rodape";
   rodape.innerHTML = "";
   if (!terminou) {
-    rodape.append(botao("btn amarelo", "Terminar descarga", () => {
+    const terminar = () => {
       sessao.f = segundosAgora();
       salvar();
       empurrarRec(VOLUME_DO_FIM, "ok", sessao.f, 3);
       telaResumoRec();
-    }), botao("btn", "Voltar para a conferência", telaConfRec));
+    };
+    const falta = r.faltaram.length;
+    // Com caixa faltando, terminar transforma em falta: o botão se divide e pede o segundo toque.
+    rodape.append(falta
+      ? botaoQueDivide("Terminar descarga", `${falta === 1 ? "Falta 1 volume" : `Faltam ${falta} volumes`}. Ao terminar, vira falta.`, terminar)
+      : botao("btn amarelo", "Terminar descarga", terminar),
+      botao("btn", "Voltar para a conferência", telaConfRec));
     window.scrollTo(0, 0);
     return;
   }
