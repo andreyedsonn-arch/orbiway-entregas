@@ -11,7 +11,9 @@
 <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg: #000; --topo: #000; --card: #0A0A0B; --linha: #26272D; --texto: #F5F7FB; --suave: #9AA1B2;
+    --bg: #000; --topo: #000;
+    /* Vidro fumê: os cartões que usam --card pegam o degradê sozinhos. */
+    --card: linear-gradient(160deg, rgba(255,255,255,.10), rgba(255,255,255,.025) 60%); --linha: #26272D; --texto: #F5F7FB; --suave: #9AA1B2;
     --amarelo: #FFD400; --verde: #2FD27A; --verde-borda: #1D5C38; --laranja: #FF8A3D; --laranja-fundo: #1D1208;
     --titulo: "Oswald", "Arial Narrow", system-ui, sans-serif;
   }
@@ -374,6 +376,48 @@
     .fusao *, .divide-par .btn { transition: none !important; }
     .fusao.tremeu { animation: none; }
   }
+  /* Vidro fumê em preto e amarelo: luz amarela parada no fundo, cartões translúcidos e cantos arredondados.
+     Sem backdrop-filter de propósito: desfoque recalculado a cada rolagem engasga celular fraco e disputa com a câmera. */
+  body { background: transparent; }
+  body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background: radial-gradient(80vw 60vw at 100% 22%, rgba(255,212,0,.20), transparent 70%),
+      radial-gradient(90vw 80vw at -20% 60%, rgba(255,212,0,.09), transparent 70%),
+      radial-gradient(80vw 70vw at 110% 100%, rgba(255,212,0,.12), transparent 70%), #000; }
+  .rc-digitando, .busca { background: radial-gradient(70vw 50vw at 95% 0%, rgba(255,212,0,.12), transparent 70%), #000; }
+  .topo { background: linear-gradient(180deg, #0B0B0C, #000); border-bottom-color: rgba(255,255,255,.08); }
+  .rodape { background: linear-gradient(180deg, rgba(20,20,22,.97), rgba(0,0,0,.98) 45%); border-top-color: rgba(255,255,255,.10); }
+  .caixa, .volume, .escolha, .campo, .erro, .rc-totais, .rc-doc, .rc-alvo, .rc-bloco, .busca-res, .rc-falta, .nome-bt, .aba,
+  .rc-barcam, .rc-cartao, .nome-escolhido, .tecla, .conjunto, .so-faixa, .toast {
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 10px 22px rgba(0,0,0,.55); }
+  .rc-falta, .nome-bt:not(.ultimo), .tecla, .rc-barcam { background: var(--card); }
+  .aba:not(.aberta) { background: var(--card); }
+  .caixa, .volume, .escolha, .erro, .rc-totais, .rc-doc, .rc-alvo, .rc-bloco, .busca-res, .rc-cartao, .aviso { border-radius: 22px; }
+  .conjunto { border-radius: 26px; }
+  .campo, .rc-falta, .nome-bt, .rc-barcam, .nome-escolhido, .so-faixa, .toast, .retorno { border-radius: 18px; }
+  .aba { border-radius: 18px; }
+  .tecla { border-radius: 16px; }
+  .btn, .so-bt { border-radius: 30px; }
+  .btn:not(.amarelo):not(.verde):not(.nao):not(.laranja):not(.roxo):not(.divide-b) {
+    background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.12); }
+  .selo, .origem, .rc-chip, .rc-orc, .busca-selo, .rc-destino, .rc-alvo .chips b { border-radius: 20px; }
+  .selo:not(.amarelo):not(.varios) { background: rgba(255,255,255,.06); border-color: rgba(255,255,255,.12); }
+  .busca-campo { border-radius: 30px; background: var(--card); }
+  .rc-camera { border-radius: 24px; }
+  .rc-mira { border-radius: 18px; }
+  .rc-digitar, .rc-recolher { border-radius: 20px; }
+  .rc-conta { border-radius: 16px; }
+  /* Faixa da esquerda reta por dentro do cartão: com canto grande, a borda grossa viraria meia-lua. */
+  .volume { position: relative; border-left-width: 1px; }
+  .volume:not(.rc-sobra) { border-left-color: var(--linha); }
+  .volume.conferido, .volume.faltou { border-left-width: 2px; }
+  .volume::before { content: ""; position: absolute; left: -1px; top: 16px; bottom: 16px; width: 4px; border-radius: 0 4px 4px 0;
+    background: var(--amarelo); }
+  .volume.conferido::before, .volume.por-outro::before { background: var(--verde); }
+  .volume.faltou::before, .volume.faltou-outro::before { background: var(--laranja); }
+  .volume.inteira::before { background: #8f7d00; }
+  .volume.rc-sobra::before { background: var(--laranja); }
+  .volume.rc-sobra.ecom::before { background: #A78BFA; }
+  .volume.rc-sobra.pendente::before { background: var(--amarelo); }
 </style>
 </head>
 <body>
