@@ -418,6 +418,13 @@
   .volume.rc-sobra::before { background: var(--laranja); }
   .volume.rc-sobra.ecom::before { background: #A78BFA; }
   .volume.rc-sobra.pendente::before { background: var(--amarelo); }
+  /* Não encontrado na separação: vermelho próprio, que o laranja é do "não carregado". Vence o cartão amarelo. */
+  .volume.sumiu-sep:not(.rc-sobra) { border: 2px solid #FF5C4D; }
+  .volume.sumiu-sep:not(.rc-sobra)::before { background: #FF5C4D; }
+  .volume .selos .selo.sumiu-sep, .busca-res .selo.sumiu-sep { background: #FF5C4D; border-color: #FF5C4D; color: #111; }
+  .busca-res .selo.sumiu-sep { display: inline-block; margin-top: 8px; font-size: .86rem; }
+  .sumiu-linha { margin-top: 10px; font-size: .9rem; color: #FF8A80; }
+  .volume.inteira .sumiu-linha { color: #8a1a10; }
 </style>
 </head>
 <body>
@@ -960,6 +967,7 @@ async function buscarAndamento() {
     if (Array.isArray(linhas) && rota.rt === rt) linhasDaNuvem = linhas;
   } catch (e) { return; }
   outros = marcasDosOutros(linhasDaNuvem, PAPEL_NA_NUVEM[sessao.pa], sessao.n, ids);
+  sumidos = sessao.pa === "C" ? naoAchadosNaSeparacao(linhasDaNuvem, ids) : {};
   if (buscaAtualizar) buscaAtualizar();
   // Câmera aberta ou "Sim, parada X" na tela: espera a próxima busca para não tirar o cartão da mão de ninguém.
   if (naLista && confirmando === null && !document.querySelector(".camera")
@@ -988,7 +996,23 @@ function pintarOutros() {
       }).join("\n");
     cartao.classList.toggle("por-outro", achados.length > 0 && !sessao.m[cartao.dataset.caixa]);
     cartao.classList.toggle("faltou-outro", Boolean(naoAchou));
+    avisarSumido(cartao, cartao.dataset.caixa);
   });
+}
+
+// Só a caixa que ainda está em "A carregar": sem marca minha nem de outro carregador.
+// O papel entra aqui porque trocar de função não apaga a última busca.
+const sumido = (i) => sessao.pa === "C" && !sessao.m[i] && !outros[i] && sumidos[i];
+const seloDeSumido = () => el("span", "selo sumiu-sep", "NÃO ENCONTRADO NA SEPARAÇÃO");
+
+function avisarSumido(cartao, i) {
+  const marca = sumido(i);
+  cartao.classList.toggle("sumiu-sep", Boolean(marca));
+  cartao.querySelectorAll(".sumiu-sep, .sumiu-linha").forEach((no) => no.remove());
+  if (!marca) return;
+  const selos = cartao.querySelector(".selos");
+  selos.prepend(seloDeSumido());
+  selos.after(el("div", "sumiu-linha", `${marca[1]} não achou na separação às ${hora(marca[0])}`));
 }
 
 function pintarEstado() {
@@ -1005,6 +1029,7 @@ function ligarTempoReal() {
   avisoDaNuvem = "";
   ids = idsDosVolumes(rota.p).concat(rota.m === "R" ? idsDoEcom(rota.e || []) : []);
   outros = {};
+  sumidos = {};
   const rt = tempoReal();
   // O que sobrou na fila de outra rota é enviado mesmo que este link não tenha tempo real.
   enviarFila();
@@ -1413,11 +1438,34 @@ function marcasDosOutros(linhas, meuPapel, meuNome, idsDosVolumes) {
 }
 // fim de marcasDosOutros
 
+// {índice da caixa: [quando, quem]} do que a separação não achou e ninguém achou depois. Vale a última marca de cada
+// pessoa em cada função; um "ok" de qualquer uma delas derruba o aviso.
+function naoAchadosNaSeparacao(linhas, idsDosVolumes) {
+  const igual = (nome) => String(nome).trim().replace(/\s+/g, " ").toLowerCase();
+  const ultimas = new Map();
+  linhas.forEach((l) => {
+    const chave = [l.volume_id, l.papel, igual(l.pessoa)].join("|");
+    const antes = ultimas.get(chave);
+    if (!antes || Date.parse(l.conferido_em) >= Date.parse(antes.conferido_em)) ultimas.set(chave, l);
+  });
+  const achados = new Set([...ultimas.values()].filter((l) => l.situacao === "ok").map((l) => l.volume_id));
+  const posicao = new Map(idsDosVolumes.map((id, i) => [id, i]));
+  const marcas = {};
+  ultimas.forEach((l) => {
+    const i = posicao.get(l.volume_id);
+    if (i === undefined || l.papel !== "separacao" || l.situacao !== "nao_encontrado" || achados.has(l.volume_id)) return;
+    const quando = Date.parse(l.conferido_em) / 1000;
+    if (!marcas[i] || quando > marcas[i][0]) marcas[i] = [quando, l.pessoa];
+  });
+  return marcas;
+}
+// fim de naoAchadosNaSeparacao
+
 const NOMES_DAS_ABAS = {
   S: { a: "A separar", f: "Separados", n: "Não achados" },
   C: { a: "A carregar", f: "Carregados", n: "Não carregados" },
 };
-let abaAberta = "a", outros = {}, mostrada = "", naLista = false;
+let abaAberta = "a", outros = {}, sumidos = {}, mostrada = "", naLista = false;
 const abasAgora = () => abasDaLista(visiveis(), sessao.m, outros, sessao.i);
 const abaDoVolume = (v) => { const abas = abasAgora(); return ["a", "f", "n"].find((k) => abas[k].includes(v)); };
 const assinaturaDasAbas = (abas) => ["a", "f", "n"].map((k) => abas[k].map((v) => v.indice).join(",")).join("|");
@@ -2919,6 +2967,7 @@ function linhaDaBusca(item, q, refazer) {
   const linha = el("div", "busca-linha");
   linha.append(el("span", `busca-selo ${aba}`, seloDaBusca(aba, marca)), ...acoesDaBusca(item, marca, refazer));
   cartao.append(meta);
+  if (aba === "a" && !rec && sumido(v.indice)) cartao.append(seloDeSumido());
   if (!rec) cartao.append(origemDaBusca(v));
   cartao.append(linha);
   return cartao;

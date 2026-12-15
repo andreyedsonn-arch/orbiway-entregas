@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#FFD400">
+<meta name="robots" content="noindex">
+<title>Orbiway · Resultados do dia</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--am:#FFD400;--am2:#F2B800;--vm:#E3262B;--lj:#FF8A3D;--tx:#F5F7FB;--su:#A3A8B6;--li:#26272D;--vd:#2FD27A;
+  --titulo:Oswald,"Arial Narrow",sans-serif;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:#000;color:var(--tx);font-family:Inter,system-ui,"Segoe UI",Roboto,sans-serif}
+[hidden]{display:none!important}
+.hero{position:relative;background:linear-gradient(180deg,var(--am),var(--am2));color:#111;padding:16px 16px 14px;overflow:hidden;min-height:232px}
+.hero:before{content:"";position:absolute;right:-60px;top:-40px;width:260px;height:260px;border-radius:50%;background:rgba(255,255,255,.18)}
+.marca{display:flex;align-items:center;gap:10px;position:relative}
+.marca img{width:52px;filter:drop-shadow(0 2px 4px rgba(0,0,0,.35))}
+.marca b{font:700 .78rem var(--titulo);letter-spacing:.2em;display:block;color:#3b3200}
+.marca span{font:700 1.05rem var(--titulo);letter-spacing:.04em}
+h1{position:relative;font:700 2.05rem/1 var(--titulo);margin:14px 0 2px;letter-spacing:.01em}
+.dia{position:relative;font-weight:600;font-size:.88rem;color:#3b3200;min-height:2.6em}
+.dia span{display:block}
+.vivo{position:relative;display:inline-flex;align-items:center;gap:6px;margin-top:8px;background:#111;color:var(--am);border-radius:30px;padding:4px 11px;font-size:.76rem;font-weight:700}
+.vivo i{width:7px;height:7px;border-radius:9px;background:var(--vd);box-shadow:0 0 0 3px rgba(47,210,122,.25)}
+.vivo.fora i{background:var(--su);box-shadow:none}
+.cam{position:absolute;right:-12px;bottom:4px;width:200px;animation:vibrar .34s ease-in-out infinite alternate}
+.cam img{display:block;width:100%;height:auto}
+.cam .base{filter:drop-shadow(0 6px 8px rgba(0,0,0,.35))}
+/* A base vem com a mão apagada: a mão é outra camada e acena, igual ao banner do Orbiway. */
+.cam .mao{position:absolute;inset:0;transform-origin:73.86% 31.58%;animation:tchau .9s ease-in-out infinite}
+.cam .aro{position:absolute;width:7.562%}.cam .tras{left:13.168%;top:77.368%}.cam .frente{left:70.860%;top:77.632%}
+@keyframes tchau{0%,100%{transform:rotate(-12deg)}50%{transform:rotate(10deg)}}
+@keyframes vibrar{from{transform:translateY(0)}to{transform:translateY(-1.2px)}}
+@media (prefers-reduced-motion: reduce){.cam,.cam .mao{animation:none}}
+.estrada{height:12px;background:repeating-linear-gradient(135deg,#111 0 14px,var(--am) 14px 28px);border-top:3px solid #111}
+main{padding:16px 16px 10px}
+.abas{display:flex;gap:6px;background:#111;border:1px solid var(--li);border-radius:30px;padding:4px;margin-bottom:14px}
+.abas button{flex:1;border:0;background:none;cursor:pointer;border-radius:30px;padding:9px 4px;font:700 .84rem Inter,system-ui,sans-serif;color:var(--su)}
+.abas button.on{background:var(--am);color:#111}
+.aviso{text-align:center;color:var(--su);font:600 1.3rem var(--titulo);letter-spacing:.04em;text-transform:uppercase;padding:48px 0}
+.kp{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.kp>div{position:relative;border-radius:16px;padding:12px 14px 12px 16px;background:linear-gradient(160deg,rgba(255,255,255,.08),rgba(255,255,255,.02));border:1px solid var(--li);overflow:hidden}
+.kp>div:before{content:"";position:absolute;left:0;top:0;bottom:0;width:5px}
+.kp b{display:block;font:700 1.85rem/1.05 var(--titulo)}
+.kp small{color:var(--su);font-size:.8rem}
+.kp .a:before{background:var(--am)}.kp .v:before{background:var(--vd)}
+.kp .r{background:linear-gradient(160deg,rgba(227,38,43,.28),rgba(227,38,43,.06));border-color:#6b1d1f}
+.kp .r:before{background:var(--vm)}.kp .r>b{color:#FF6B5E}
+.kp .l:before{background:var(--lj)}.kp .l>b{color:var(--lj)}
+.kp .p:before{background:#fff}
+.kp .an{display:flex;align-items:center;gap:12px}
+.anel{--p:0;--c:#FFD400;width:62px;height:62px;flex:none;border-radius:50%;background:conic-gradient(var(--c) calc(var(--p)*1%),#1d1e23 0);display:grid;place-items:center;position:relative}
+.anel:before{content:"";position:absolute;inset:7px;border-radius:50%;background:#0d0d10}
+.kp .anel b{position:relative;font-size:1rem}
+.an small{line-height:1.35}
+.an small strong{display:block;color:var(--tx);font-size:.92rem}
+.sec{display:flex;align-items:center;gap:8px;font:600 .82rem var(--titulo);letter-spacing:.18em;color:var(--am);margin:18px 2px 10px}
+.sec:after{content:"";flex:1;height:1px;background:var(--li)}
+.lista{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.rota{position:relative;background:linear-gradient(160deg,rgba(255,255,255,.08),rgba(255,255,255,.02));border:1px solid var(--li);border-radius:18px;padding:13px 15px 13px 18px;overflow:hidden}
+.rota:before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:var(--am)}
+.rota.ok:before{background:var(--vd)}.rota.al:before{background:var(--vm)}
+.rota .t{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 8px}
+.rota .t b{font:700 1.08rem var(--titulo);letter-spacing:.03em;text-transform:uppercase}
+.rota .t span{color:var(--su);font-size:.8rem}
+.bc{margin-top:12px}
+.bc .tr{position:relative;height:18px;border-radius:20px;background:#1a1b20;overflow:hidden}
+.bc .tr .s{position:absolute;left:0;top:0;bottom:0;border-radius:20px;background:repeating-linear-gradient(135deg,#FFD400 0 8px,#E8B900 8px 16px)}
+.bc .tr .c{position:absolute;left:0;top:0;bottom:0;border-radius:20px;background:linear-gradient(90deg,#1FA862,#4BE896);box-shadow:0 0 10px rgba(47,210,122,.6)}
+.bc .pct{position:absolute;right:8px;top:0;bottom:0;display:flex;align-items:center;font-weight:700;font-size:.74rem;color:#fff;text-shadow:0 1px 3px #000,0 0 2px #000}
+.bc .leg{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 10px;margin-top:8px;font-size:.8rem;color:var(--su)}
+.bc .leg span:before{content:"";display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.bc .leg .ls:before{background:#FFD400}.bc .leg .lc:before{background:#2FD27A}.bc .leg b{color:var(--tx)}
+.selos{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.selos:empty{display:none}
+.selo{border-radius:8px;padding:3px 9px;font-size:.74rem;font-weight:800;letter-spacing:.03em}
+.selo.vm{background:var(--vm);color:#fff}.selo.vd{background:var(--vd);color:#062814}.selo.lj{background:var(--lj);color:#2a1100}
+.fim{position:relative;margin:18px 0 0;border-radius:18px;background:linear-gradient(180deg,#1a1704,#0a0a0a);border:1px solid #3a3208;height:150px;overflow:hidden}
+.fim img{position:absolute;right:-6px;bottom:-14px;width:178px}
+.fim div{position:absolute;left:16px;top:20px;width:150px}
+.fim b{font:700 1.2rem/1.1 var(--titulo);text-transform:uppercase;color:var(--am)}
+.fim small{display:block;color:var(--su);font-size:.8rem;margin-top:6px}
+footer{display:flex;justify-content:center;align-items:center;gap:8px;color:var(--su);font-size:.76rem;padding:14px 0 22px}
+footer img{width:18px}
+
+@media (min-width: 900px){
+ .hero{min-height:250px;padding:22px 40px 16px}
+ h1{font-size:3.2rem;margin-top:18px}h1 br{display:none}
+ .dia{min-height:1.3em}.dia span{display:inline}.dia span+span:before{content:" · "}
+ .cam{width:360px;right:40px}
+ .hero:before{width:520px;height:520px;right:-80px;top:-200px}
+ main{max-width:1320px;margin:0 auto;padding:22px 40px 10px}
+ .abas{max-width:460px}
+ .kp{grid-template-columns:repeat(4,1fr);gap:14px}
+ .kp b{font-size:2.4rem}
+ .anel{width:76px;height:76px}.kp .anel b{font-size:1.2rem}
+ .lista{grid-template-columns:repeat(auto-fill,minmax(380px, 1fr));gap:14px}
+ .fim{height:130px}.fim img{width:160px;right:30px}
+}
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="marca"><img src="logo.webp" alt=""><div><b>ORBIWAY · CD4</b><span>Armazém Paraíba</span></div></div>
+  <h1>Resultados <br>do dia</h1>
+  <div class="dia"><span id="data"></span><span id="quantos"></span></div>
+  <div class="vivo" id="vivo" hidden><i></i><span></span></div>
+  <div class="cam">
+    <img class="base" src="caminhao_motorista.webp" alt="">
+    <img class="mao" src="caminhao_motorista_mao.webp" alt="">
+    <img class="aro tras" src="caminhao_motorista_aro_tras.webp" alt="">
+    <img class="aro frente" src="caminhao_motorista_aro_frente.webp" alt="">
+  </div>
+</header>
+<div class="estrada"></div>
+<main>
+  <div class="abas" id="abas" hidden></div>
+  <div id="corpo"></div>
+  <div class="fim"><div><b>Equipe CD4</b><small>Campina Grande</small></div><img src="mascote_dupla.webp" alt=""></div>
+  <footer><img src="logo.webp" alt="">Armazém Paraíba · CD4 · Orbiway</footer>
+</main>
+<script>
+"use strict";
+
+// Vale a última marca de cada pessoa em cada função; "desfeito" fica sendo a última e não conta em nada.
+function ultimaDeCada(linhas) {
+  const igual = (nome) => String(nome).trim().replace(/\s+/g, " ").toLowerCase();
+  const ultimas = new Map();
+  linhas.forEach((l) => {
+    const chave = [l.volume_id, l.papel, igual(l.pessoa)].join("|");
+    const antes = ultimas.get(chave);
+    if (!antes || Date.parse(l.conferido_em) >= Date.parse(antes.conferido_em)) ultimas.set(chave, l);
+  });
+  return [...ultimas.values()];
+}
+// fim de ultimaDeCada
+
+// {índice da caixa: [quando, quem]} do que a separação não achou e ninguém achou depois. Vale a última marca de cada
+// pessoa em cada função; um "ok" de qualquer uma delas derruba o aviso.
+function naoAchadosNaSeparacao(linhas, idsDosVolumes) {
+  const igual = (nome) => String(nome).trim().replace(/\s+/g, " ").toLowerCase();
+  const ultimas = new Map();
+  linhas.forEach((l) => {
+    const chave = [l.volume_id, l.papel, igual(l.pessoa)].join("|");
+    const antes = ultimas.get(chave);
+    if (!antes || Date.parse(l.conferido_em) >= Date.parse(antes.conferido_em)) ultimas.set(chave, l);
+  });
+  const achados = new Set([...ultimas.values()].filter((l) => l.situacao === "ok").map((l) => l.volume_id));
+  const posicao = new Map(idsDosVolumes.map((id, i) => [id, i]));
+  const marcas = {};
+  ultimas.forEach((l) => {
+    const i = posicao.get(l.volume_id);
+    if (i === undefined || l.papel !== "separacao" || l.situacao !== "nao_encontrado" || achados.has(l.volume_id)) return;
+    const quando = Date.parse(l.conferido_em) / 1000;
+    if (!marcas[i] || quando > marcas[i][0]) marcas[i] = [quando, l.pessoa];
+  });
+  return marcas;
+}
+// fim de naoAchadosNaSeparacao
+
+// Só as caixas do romaneio ("07.2-1/3"): a nuvem também traz o fim da descarga, a sobra e o que é do e-commerce.
+const daCarga = (linhas) => linhas.filter((l) => /^\d+(\.\d+)?-\d+\/\d+$/.test(l.volume_id));
+const caixas = (marcas, ...situacoes) => new Set(marcas.filter((l) => situacoes.includes(l.situacao)).map((l) => l.volume_id));
+
+// Quem marcou por último: a doca e até dois nomes.
+function quemEstaNela(marcas) {
+  const novas = marcas.filter((l) => l.situacao !== "desfeito")
+    .sort((a, b) => Date.parse(b.conferido_em) - Date.parse(a.conferido_em));
+  const nomes = new Map();
+  novas.forEach((l) => {
+    const nome = String(l.pessoa).trim().replace(/\s+/g, " ");
+    if (!nomes.has(nome.toLowerCase())) nomes.set(nome.toLowerCase(), nome);
+  });
+  const comDoca = novas.find((l) => l.doca);
+  return { doca: comDoca ? comDoca.doca : null, pessoas: [...nomes.values()].slice(0, 2).join(" / ") };
+}
+
+function contarRota(linhas, total) {
+  const validas = daCarga(linhas), marcas = ultimaDeCada(validas);
+  const feitos = (papel) => Math.min(total, caixas(marcas.filter((l) => l.papel === papel), "ok").size);
+  const semAchar = Object.keys(naoAchadosNaSeparacao(validas, [...new Set(validas.map((l) => l.volume_id))])).length;
+  const carregados = feitos("carregamento");
+  return { total, separados: feitos("separacao"), carregados, semAchar, pronta: total > 0 && carregados >= total,
+    ...quemEstaNela(marcas) };
+}
+
+function contarCarga(linhas, total) {
+  const marcas = ultimaDeCada(daCarga(linhas).filter((l) => l.papel === "recebimento"));
+  const vieram = caixas(marcas, "ok", "avariado");
+  const faltaram = [...caixas(marcas, "nao_encontrado")].filter((id) => !vieram.has(id)).length;
+  const conferidos = Math.min(total, vieram.size);
+  return { total, conferidos, faltaram, avariados: caixas(marcas, "avariado").size, completa: total > 0 && conferidos >= total,
+    ...quemEstaNela(marcas) };
+}
+
+// Rota ou carga que mudou ganha link novo e o antigo continua na nuvem: vale o mais novo de cada número no dia.
+// A Rota Brejo vai como "zr" na nuvem e pode repetir o número de uma rota da ZR.
+function linksQueValem(links) {
+  const porNumero = new Map();
+  links.forEach((l) => {
+    const chave = [l.data_rota, l.origem, l.rota, String(l.nome).startsWith("Rota Brejo")].join("|");
+    const antes = porNumero.get(chave);
+    if (!antes || Date.parse(l.criado_em) > Date.parse(antes.criado_em)) porNumero.set(chave, l);
+  });
+  return [...porNumero.values()];
+}
+
+// A rota de amanhã é separada hoje: o que não é de hoje leva a data no nome.
+function nomeDoCartao(nome, data, hoje) {
+  if (!data || data === hoje) return nome;
+  const dia = `${data.slice(8, 10)}/${data.slice(5, 7)}`;
+  return nome.endsWith(dia) ? nome : `${nome} · ${dia}`;
+}
+
+// Com problema primeiro, depois em andamento, depois prontas; em cada grupo, a data mais próxima na frente.
+function emOrdem(cartoes) {
+  const grupo = (c) => (c.semAchar || c.faltaram ? 0 : c.pronta || c.completa ? 2 : 1);
+  return [...cartoes].sort((a, b) => grupo(a) - grupo(b) || String(a.data).localeCompare(String(b.data)) || a.rota - b.rota || a.nome.localeCompare(b.nome));
+}
+// fim de emOrdem
+
+const FUSO = "America/Fortaleza";
+const horaDe = (quando) => new Date(quando).toLocaleTimeString("pt-BR", { timeZone: FUSO, hour: "2-digit", minute: "2-digit" });
+const diaDeHoje = () => new Date().toLocaleDateString("pt-BR", { timeZone: FUSO });
+const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+const porCento = (parte, total) => (total ? Math.floor((parte * 100) / total) : 0);
+const soma = (lista, campo) => lista.reduce((t, c) => t + c[campo], 0);
+
+function el(tag, classe, texto) {
+  const no = document.createElement(tag);
+  if (classe) no.className = classe;
+  if (texto !== undefined) no.textContent = texto;
+  return no;
+}
+
+let cfg = null, aba = "s", links = [], dia = "", lidoEm = 0, semConexao = false, desativado = false, rodando = false;
+const linhasDoLink = new Map();
+
+async function lerHash() {
+  const achou = /^#p\.([A-Za-z0-9_-]+)$/.exec(location.hash);
+  if (!achou) throw new Error("hash");
+  const base = achou[1].replace(/-/g, "+").replace(/_/g, "/");
+  const bytes = Uint8Array.from(atob(base + "=".repeat((4 - (base.length % 4)) % 4)), (c) => c.charCodeAt(0));
+  const texto = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"))).text();
+  const dados = JSON.parse(texto);
+  // Só endereço do Supabase: um link forjado não leva a chave para outro servidor.
+  if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(dados.u) || !dados.k || !dados.c) throw new Error("hash");
+  return dados;
+}
+
+async function chamar(funcao, corpo, consulta) {
+  const cabecalhos = { apikey: cfg.k, "Content-Type": "application/json" };
+  if (cfg.k.startsWith("eyJ")) cabecalhos.Authorization = "Bearer " + cfg.k;
+  const limite = new AbortController();
+  const cronometro = setTimeout(() => limite.abort(), 8000);
+  try {
+    const resposta = await fetch(`${cfg.u}/rest/v1/rpc/${funcao}${consulta || ""}`,
+      { method: "POST", headers: cabecalhos, body: JSON.stringify(corpo), signal: limite.signal });
+    const lista = resposta.ok ? await resposta.json() : null;
+    if (!Array.isArray(lista)) throw new Error("resposta " + resposta.status);
+    return lista;
+  } finally {
+    clearTimeout(cronometro);
+  }
+}
+
+// O Supabase corta a resposta em 1000 linhas, e as mais novas são as últimas.
+async function andamento(id) {
+  const todas = [];
+  for (;;) {
+    const pagina = await chamar("andamento_da_rota", { p_link: id }, `?limit=1000&offset=${todas.length}`);
+    todas.push(...pagina);
+    if (pagina.length < 1000) return todas;
+  }
+}
+
+async function atualizar() {
+  if (!cfg || rodando || document.visibilityState !== "visible") return;
+  rodando = true;
+  try {
+    if (diaDeHoje() !== dia) {
+      dia = diaDeHoje();
+      links = [];
+      linhasDoLink.clear();
+      desativado = false;
+    }
+    const lidos = linksQueValem(await chamar("resultados_do_dia", { p_chave: cfg.c }));
+    // No mesmo dia as rotas não somem sozinhas: lista que esvazia é chave trocada.
+    desativado = !lidos.length && (desativado || links.length > 0);
+    links = lidos;
+    for (let i = 0; i < links.length; i += 4) {
+      await Promise.all(links.slice(i, i + 4).map(async (l) => linhasDoLink.set(l.link_id, await andamento(l.link_id))));
+    }
+    lidoEm = Date.now();
+    semConexao = false;
+  } catch (e) {
+    semConexao = true;
+  } finally {
+    rodando = false;
+    desenhar();
+  }
+}
+
+function anel(classe, parte, total, rotulo, cor) {
+  const caixa = el("div", classe + " an"), roda = el("div", "anel"), texto = el("small", "", `${parte} de ${total}`);
+  roda.style.setProperty("--p", porCento(parte, total));
+  roda.style.setProperty("--c", cor);
+  roda.append(el("b", "", porCento(parte, total) + "%"));
+  texto.prepend(el("strong", "", rotulo));
+  caixa.append(roda, texto);
+  return caixa;
+}
+
+function numero(classe, valor, texto) {
+  const caixa = el("div", classe);
+  caixa.append(el("b", "", String(valor)), el("small", "", texto));
+  return caixa;
+}
+
+function barra(rec, c) {
+  const caixa = el("div", "bc"), trilho = el("div", "tr"), legenda = el("div", "leg");
+  const parte = (classe, feitos) => {
+    const no = el("i", classe);
+    no.style.width = porCento(feitos, c.total) + "%";
+    trilho.append(no);
+  };
+  const item = (classe, rotulo, feitos) => {
+    const no = el("span", classe, rotulo + " ");
+    no.append(el("b", "", `${feitos}/${c.total}`));
+    legenda.append(no);
+  };
+  if (rec) {
+    parte("c", c.conferidos);
+    trilho.append(el("span", "pct", porCento(c.conferidos, c.total) + "% conferido"));
+    item("lc", "Conferido", c.conferidos);
+  } else {
+    parte("s", c.separados);
+    parte("c", c.carregados);
+    trilho.append(el("span", "pct", porCento(c.carregados, c.total) + "% carregado"));
+    item("ls", "Separado", c.separados);
+    item("lc", "Carregado", c.carregados);
+  }
+  caixa.append(trilho, legenda);
+  return caixa;
+}
+
+function cartao(rec, c) {
+  const feito = rec ? c.completa : c.pronta, problema = rec ? c.faltaram : c.semAchar;
+  const caixa = el("div", "rota" + (problema ? " al" : feito ? " ok" : ""));
+  const topo = el("div", "t"), selos = el("div", "selos");
+  topo.append(el("b", "", c.nome), el("span", "", [c.doca && !rec ? "Doca " + c.doca : "", c.pessoas].filter(Boolean).join(" · ")));
+  if (!rec && c.pronta) selos.append(el("span", "selo vd", "PRONTA PRA SAIR"));
+  if (!rec && c.semAchar) {
+    selos.append(el("span", "selo vm", plural(c.semAchar, "NÃO ENCONTRADO", "NÃO ENCONTRADOS") + " NA SEPARAÇÃO"));
+  }
+  if (rec && c.faltaram) selos.append(el("span", "selo vm", plural(c.faltaram, "FALTOU", "FALTARAM")));
+  if (rec && c.avariados) selos.append(el("span", "selo lj", plural(c.avariados, "AVARIADO", "AVARIADOS")));
+  caixa.append(topo, barra(rec, c), selos);
+  return caixa;
+}
+
+function cartoes(rec) {
+  const hoje = new Date().toLocaleDateString("en-CA", { timeZone: FUSO });
+  return emOrdem(links.filter((l) => (l.origem === "recebimento") === rec && linhasDoLink.has(l.link_id)).map((l) => ({
+    rota: l.rota, data: l.data_rota, nome: nomeDoCartao(l.nome || (rec ? "Carga " : "Rota ") + l.rota, l.data_rota, hoje),
+    ...(rec ? contarCarga : contarRota)(linhasDoLink.get(l.link_id), l.total_volumes),
+  })));
+}
+
+function desenhar() {
+  const rotas = cartoes(false), cargas = cartoes(true);
+  const hoje = new Date();
+  const semana = hoje.toLocaleDateString("pt-BR", { timeZone: FUSO, weekday: "long" }).split("-")[0];
+  document.getElementById("data").textContent = semana.charAt(0).toUpperCase() + semana.slice(1) + ", "
+    + hoje.toLocaleDateString("pt-BR", { timeZone: FUSO, day: "2-digit", month: "2-digit" });
+  document.getElementById("quantos").textContent = lidoEm && !desativado
+    ? `${plural(rotas.length, "rota", "rotas")} · ${plural(cargas.length, "carga", "cargas")}` : "";
+
+  const vivo = document.getElementById("vivo");
+  vivo.hidden = !cfg || desativado || (!lidoEm && !semConexao);
+  vivo.classList.toggle("fora", semConexao);
+  vivo.lastElementChild.textContent = semConexao ? "sem conexão" + (lidoEm ? " · " + horaDe(lidoEm) : "")
+    : "AO VIVO · " + horaDe(lidoEm);
+
+  const abas = document.getElementById("abas"), corpo = document.getElementById("corpo");
+  abas.hidden = !cfg || desativado;
+  abas.replaceChildren(...[["s", "Separação e carregamento"], ["r", "Recebimento"]].map(([id, nome]) => {
+    const botao = el("button", aba === id ? "on" : "", nome);
+    botao.type = "button";
+    botao.onclick = () => { aba = id; desenhar(); };
+    return botao;
+  }));
+  corpo.replaceChildren();
+  if (!cfg) return void corpo.append(el("div", "aviso", "Link inválido"));
+  if (desativado) return void corpo.append(el("div", "aviso", "Link desativado"));
+  // Antes da primeira resposta não dá para dizer que não tem rota.
+  if (!lidoEm) return;
+  const rec = aba === "r", lista = rec ? cargas : rotas;
+  if (!lista.length) return void corpo.append(el("div", "aviso", rec ? "Nenhuma carga hoje" : "Nenhuma rota hoje"));
+  const total = soma(lista, "total"), numeros = el("div", "kp");
+  if (rec) {
+    numeros.append(anel("a", soma(lista, "conferidos"), total, "Conferido", "#FFD400"),
+      numero("r", soma(lista, "faltaram"), "faltaram"), numero("l", soma(lista, "avariados"), "avariados"),
+      numero("p", `${lista.filter((c) => c.completa).length} de ${lista.length}`, "cargas completas"));
+  } else {
+    numeros.append(anel("a", soma(lista, "separados"), total, "Separado", "#FFD400"),
+      anel("v", soma(lista, "carregados"), total, "Carregado", "#2FD27A"),
+      numero("r", soma(lista, "semAchar"), "não encontrados"),
+      numero("p", `${lista.filter((c) => c.pronta).length} de ${lista.length}`, "rotas prontas pra sair"));
+  }
+  const grade = el("div", "lista");
+  grade.append(...lista.map((c) => cartao(rec, c)));
+  corpo.append(numeros, el("div", "sec", rec ? "CARGAS" : "ROTAS"), grade);
+}
+
+window.addEventListener("hashchange", () => location.reload());
+document.addEventListener("visibilitychange", atualizar);
+
+(async () => {
+  try {
+    cfg = await lerHash();
+  } catch (e) {
+    desenhar();
+    return;
+  }
+  desenhar();
+  atualizar();
+  setInterval(atualizar, 30000);
+})();
+</script>
+</body>
+</html>
