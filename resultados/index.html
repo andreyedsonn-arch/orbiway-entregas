@@ -78,6 +78,14 @@ main{padding:16px 16px 10px}
 .selos{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .selos:empty{display:none}
 .selo{border-radius:8px;padding:3px 9px;font-size:.74rem;font-weight:800;letter-spacing:.03em}
+.mot{display:flex;align-items:center;gap:6px;margin-top:4px;font-size:.82rem;color:var(--su)}
+.mot b{color:var(--tx);font-weight:700}
+.mot i{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:6px;background:#222;color:var(--am);font-style:normal;font-size:.62rem}
+.dias{display:flex;gap:8px;margin:0 0 14px;overflow-x:auto;scrollbar-width:none}
+.dias::-webkit-scrollbar{display:none}
+.dias button{flex:none;cursor:pointer;text-align:left;border:1px solid var(--li);border-radius:14px;padding:8px 12px;font:400 .8rem/1.25 Inter,system-ui,sans-serif;color:var(--su);background:#0f1013}
+.dias button b{display:block;font:700 1rem var(--titulo);color:var(--tx);letter-spacing:.02em}
+.dias button.on{background:#1d1a06;border-color:var(--am);color:#e9d98a}.dias button.on b{color:var(--am)}
 .selo.vm{background:var(--vm);color:#fff}.selo.vd{background:var(--vd);color:#062814}.selo.lj{background:var(--lj);color:#2a1100}
 .fim{position:relative;margin:18px 0 0;border-radius:18px;background:linear-gradient(180deg,#1a1704,#0a0a0a);border:1px solid #3a3208;height:150px;overflow:hidden}
 .fim img{position:absolute;right:-6px;bottom:-14px;width:178px}
@@ -119,6 +127,7 @@ footer img{width:18px}
 <div class="estrada"></div>
 <main>
   <div class="abas" id="abas" hidden></div>
+  <div class="dias" id="dias" hidden></div>
   <div id="corpo"></div>
   <div class="fim"><div><b>Equipe CD4</b><small>Campina Grande</small></div><img src="mascote_dupla.webp" alt=""></div>
   <footer><img src="logo.webp" alt="">Armazém Paraíba · CD4 · Orbiway</footer>
@@ -197,24 +206,50 @@ function contarCarga(linhas, total) {
     ...quemEstaNela(marcas) };
 }
 
-// Rota ou carga que mudou ganha link novo e o antigo continua na nuvem: vale o mais novo de cada número no dia.
-// A Rota Brejo vai como "zr" na nuvem e pode repetir o número de uma rota da ZR.
-function linksQueValem(links) {
-  const porNumero = new Map();
+// O Orbiway registra um link a cada mudança do plano, então a nuvem guarda os rascunhos: na ZR a mesma zona aparece
+// com números diferentes e o mesmo número com zonas diferentes. A rota é a zona (Campina e link sem nome: o número);
+// entre os links dela vale o que tem conferência mais recente, porque é o que está nos celulares, e sem nenhuma, o
+// último gerado. Cada carga do recebimento é uma só.
+function linksQueValem(links, ultimaConferencia) {
+  const zona = (l) => {
+    if (l.origem === "recebimento") return l.link_id;
+    if (l.origem !== "zr" || !l.nome) return "#" + l.rota;
+    return String(l.nome).replace(/^Rota \d+ · /, "").trim().toUpperCase();
+  };
+  const atividade = (l) => (ultimaConferencia && ultimaConferencia[l.link_id]) || 0;
+  const valem = new Map();
   links.forEach((l) => {
-    const chave = [l.data_rota, l.origem, l.rota, String(l.nome).startsWith("Rota Brejo")].join("|");
-    const antes = porNumero.get(chave);
-    if (!antes || Date.parse(l.criado_em) > Date.parse(antes.criado_em)) porNumero.set(chave, l);
+    const chave = [l.data_rota, l.origem, zona(l)].join("|");
+    const antes = valem.get(chave);
+    const ganha = !antes || atividade(l) > atividade(antes)
+      || (atividade(l) === atividade(antes) && Date.parse(l.criado_em) > Date.parse(antes.criado_em));
+    if (ganha) valem.set(chave, l);
   });
-  return [...porNumero.values()];
+  return [...valem.values()];
 }
+// fim de linksQueValem
 
-// A rota de amanhã é separada hoje: o que não é de hoje leva a data no nome.
-function nomeDoCartao(nome, data, hoje) {
-  if (!data || data === hoje) return nome;
-  const dia = `${data.slice(8, 10)}/${data.slice(5, 7)}`;
-  return nome.endsWith(dia) ? nome : `${nome} · ${dia}`;
+// Link de antes da v4.44 não tem nome: pelo menos diz se é Campina ou ZR.
+function nomeDoCartao(l) {
+  if (l.nome) return l.nome;
+  if (l.origem === "recebimento") return "Carga " + l.rota;
+  return `Rota ${l.rota} · ${l.origem === "zr" ? "ZR" : "Campina"}`;
 }
+// fim de nomeDoCartao
+
+// Pílula do filtro: o dia da entrega e o que está acontecendo nele.
+function rotuloDoDia(data, hoje, amanha, cartoesDoDia, rec) {
+  const ddmm = `${data.slice(8, 10)}/${data.slice(5, 7)}`;
+  const semana = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"][new Date(data + "T12:00:00Z").getUTCDay()];
+  const titulo = data === hoje ? `${rec ? "Hoje" : "Entrega hoje"} · ${ddmm}` : data === amanha ? `Amanhã · ${ddmm}` : `${semana} · ${ddmm}`;
+  const n = cartoesDoDia.length;
+  if (rec) return [titulo, plural(n, "carga", "cargas")];
+  const rotas = plural(n, "rota", "rotas");
+  if (cartoesDoDia.some((c) => c.carregados > 0)) return [titulo, rotas + " · carregando"];
+  if (cartoesDoDia.some((c) => c.separados > 0 || c.semAchar > 0)) return [titulo, rotas + " · separando"];
+  return [titulo, rotas];
+}
+// fim de rotuloDoDia
 
 // Com problema primeiro, depois em andamento, depois prontas; em cada grupo, a data mais próxima na frente.
 function emOrdem(cartoes) {
@@ -238,6 +273,7 @@ function el(tag, classe, texto) {
 }
 
 let cfg = null, aba = "s", links = [], dia = "", lidoEm = 0, semConexao = false, desativado = false, rodando = false;
+let diaEscolhido = "";  // "" = automático (hoje ou a primeira data), "*" = todas
 const linhasDoLink = new Map();
 
 async function lerHash() {
@@ -288,13 +324,18 @@ async function atualizar() {
       linhasDoLink.clear();
       desativado = false;
     }
-    const lidos = linksQueValem(await chamar("resultados_do_dia", { p_chave: cfg.c }));
+    const todos = await chamar("resultados_do_dia", { p_chave: cfg.c });
     // No mesmo dia as rotas não somem sozinhas: lista que esvazia é chave trocada.
-    desativado = !lidos.length && (desativado || links.length > 0);
-    links = lidos;
-    for (let i = 0; i < links.length; i += 4) {
-      await Promise.all(links.slice(i, i + 4).map(async (l) => linhasDoLink.set(l.link_id, await andamento(l.link_id))));
+    desativado = !todos.length && (desativado || links.length > 0);
+    // Escolher entre os rascunhos precisa saber onde já tem conferência: lê o andamento de todos antes.
+    for (let i = 0; i < todos.length; i += 4) {
+      await Promise.all(todos.slice(i, i + 4).map(async (l) => linhasDoLink.set(l.link_id, await andamento(l.link_id))));
     }
+    const ultima = {};
+    todos.forEach((l) => {
+      ultima[l.link_id] = (linhasDoLink.get(l.link_id) || []).reduce((m, c) => Math.max(m, Date.parse(c.conferido_em) || 0), 0);
+    });
+    links = linksQueValem(todos, ultima);
     lidoEm = Date.now();
     semConexao = false;
   } catch (e) {
@@ -352,27 +393,47 @@ function cartao(rec, c) {
   const feito = rec ? c.completa : c.pronta, problema = rec ? c.faltaram : c.semAchar;
   const caixa = el("div", "rota" + (problema ? " al" : feito ? " ok" : ""));
   const topo = el("div", "t"), selos = el("div", "selos");
-  topo.append(el("b", "", c.nome), el("span", "", [c.doca && !rec ? "Doca " + c.doca : "", c.pessoas].filter(Boolean).join(" · ")));
+  const ddmm = diaEscolhido === "*" && c.data ? `${c.data.slice(8, 10)}/${c.data.slice(5, 7)}` : "";
+  topo.append(el("b", "", c.nome), el("span", "", [ddmm, c.doca && !rec ? "Doca " + c.doca : "", c.pessoas].filter(Boolean).join(" · ")));
   if (!rec && c.pronta) selos.append(el("span", "selo vd", "PRONTA PRA SAIR"));
   if (!rec && c.semAchar) {
     selos.append(el("span", "selo vm", plural(c.semAchar, "NÃO ENCONTRADO", "NÃO ENCONTRADOS") + " NA SEPARAÇÃO"));
   }
   if (rec && c.faltaram) selos.append(el("span", "selo vm", plural(c.faltaram, "FALTOU", "FALTARAM")));
   if (rec && c.avariados) selos.append(el("span", "selo lj", plural(c.avariados, "AVARIADO", "AVARIADOS")));
-  caixa.append(topo, barra(rec, c), selos);
+  caixa.append(topo);
+  if (c.motorista) {
+    const linha = el("div", "mot");
+    linha.append(el("i", "", "▸"), "Motorista ", el("b", "", c.motorista));
+    caixa.append(linha);
+  }
+  caixa.append(barra(rec, c), selos);
   return caixa;
 }
 
 function cartoes(rec) {
-  const hoje = new Date().toLocaleDateString("en-CA", { timeZone: FUSO });
   return emOrdem(links.filter((l) => (l.origem === "recebimento") === rec && linhasDoLink.has(l.link_id)).map((l) => ({
-    rota: l.rota, data: l.data_rota, nome: nomeDoCartao(l.nome || (rec ? "Carga " : "Rota ") + l.rota, l.data_rota, hoje),
+    rota: l.rota, data: l.data_rota, nome: nomeDoCartao(l), motorista: l.motorista || "",
     ...(rec ? contarCarga : contarRota)(linhasDoLink.get(l.link_id), l.total_volumes),
   })));
 }
 
+const isoDoDia = (quando) => quando.toLocaleDateString("en-CA", { timeZone: FUSO });
+
+// A data que vale no filtro: a escolhida se ainda existe; senão hoje; senão a primeira.
+function diaDoFiltro(datas, hoje) {
+  if (diaEscolhido === "*" || datas.includes(diaEscolhido)) return diaEscolhido;
+  return datas.includes(hoje) ? hoje : datas[0] || "";
+}
+
 function desenhar() {
-  const rotas = cartoes(false), cargas = cartoes(true);
+  const todasRotas = cartoes(false), todasCargas = cartoes(true);
+  const hojeIso = isoDoDia(new Date()), amanhaIso = isoDoDia(new Date(Date.now() + 864e5));
+  const daAba = aba === "r" ? todasCargas : todasRotas;
+  const datas = [...new Set(daAba.map((c) => c.data).filter(Boolean))].sort();
+  const filtro = diaDoFiltro(datas, hojeIso);
+  const noDia = (lista) => (filtro === "*" ? lista : lista.filter((c) => c.data === filtro));
+  const rotas = noDia(todasRotas), cargas = noDia(todasCargas);
   const hoje = new Date();
   const semana = hoje.toLocaleDateString("pt-BR", { timeZone: FUSO, weekday: "long" }).split("-")[0];
   document.getElementById("data").textContent = semana.charAt(0).toUpperCase() + semana.slice(1) + ", "
@@ -394,6 +455,18 @@ function desenhar() {
     botao.onclick = () => { aba = id; desenhar(); };
     return botao;
   }));
+  const dias = document.getElementById("dias");
+  dias.hidden = !cfg || desativado || !lidoEm || !datas.length;
+  dias.replaceChildren(...[...datas, "*"].map((data) => {
+    const [titulo, sub] = data === "*"
+      ? ["Todas", aba === "r" ? plural(daAba.length, "carga", "cargas") : plural(daAba.length, "rota", "rotas")]
+      : rotuloDoDia(data, hojeIso, amanhaIso, daAba.filter((c) => c.data === data), aba === "r");
+    const botao = el("button", data === filtro ? "on" : "");
+    botao.type = "button";
+    botao.append(el("b", "", titulo), sub);
+    botao.onclick = () => { diaEscolhido = data; desenhar(); };
+    return botao;
+  }));
   corpo.replaceChildren();
   if (!cfg) return void corpo.append(el("div", "aviso", "Link inválido"));
   if (desativado) return void corpo.append(el("div", "aviso", "Link desativado"));
@@ -404,12 +477,13 @@ function desenhar() {
   const total = soma(lista, "total"), numeros = el("div", "kp");
   if (rec) {
     numeros.append(anel("a", soma(lista, "conferidos"), total, "Conferido", "#FFD400"),
-      numero("r", soma(lista, "faltaram"), "faltaram"), numero("l", soma(lista, "avariados"), "avariados"),
+      numero("r", soma(lista, "faltaram"), soma(lista, "faltaram") === 1 ? "faltou" : "faltaram"),
+      numero("l", soma(lista, "avariados"), soma(lista, "avariados") === 1 ? "avariado" : "avariados"),
       numero("p", `${lista.filter((c) => c.completa).length} de ${lista.length}`, "cargas completas"));
   } else {
     numeros.append(anel("a", soma(lista, "separados"), total, "Separado", "#FFD400"),
       anel("v", soma(lista, "carregados"), total, "Carregado", "#2FD27A"),
-      numero("r", soma(lista, "semAchar"), "não encontrados"),
+      numero("r", soma(lista, "semAchar"), soma(lista, "semAchar") === 1 ? "não encontrado" : "não encontrados"),
       numero("p", `${lista.filter((c) => c.pronta).length} de ${lista.length}`, "rotas prontas pra sair"));
   }
   const grade = el("div", "lista");
