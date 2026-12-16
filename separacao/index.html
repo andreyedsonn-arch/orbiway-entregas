@@ -165,6 +165,9 @@
   .toast b { color: #fff; }
   .toast.laranja { background: var(--laranja-fundo); border-color: var(--laranja); color: #F7C7A0; }
   .toast.neutro { background: #1C1D23; border-color: var(--linha); color: var(--texto); }
+  .toast.erro { background: #2A1210; border-color: #FF5C4D; color: #FF8A80; }
+  .toast.leitor { flex-direction: column; align-items: stretch; gap: 8px; }
+  .toast.leitor .btn { width: 100%; }
   .desfazer { background: none; border: 0; color: var(--amarelo); font-weight: 700; text-decoration: underline; cursor: pointer;
     white-space: nowrap; padding: 6px 0; }
   .vazia { color: var(--suave); text-align: center; }
@@ -1777,6 +1780,12 @@ async function abrirCamera(v, cartao, depoisDaBusca) {
     salvar();
     if (depoisDaBusca) depoisDaBusca();
   };
+  // Com a câmera aberta, o leitor de bipar confere esta caixa, igual à câmera.
+  aoLerNoLeitor = (bruto) => {
+    if (!quadro.isConnected) return false;
+    if (!parada && !pausada) tratar({ ...acharCaixas(volumes, rota.b || {}, bruto), bruto, formato: "leitor" });
+    return true;
+  };
   painel.append(el("div", "pergunta", `Parada ${v.parada} · ${nomeDaCaixa(v)}`), retorno, escolha,
     botao("btn amarelo", "Digitar os 4 últimos", () => digitar()), botao("btn", "Fechar a câmera", fechar));
   quadro.append(video, painel);
@@ -1953,6 +1962,100 @@ async function abrirCamera(v, cartao, depoisDaBusca) {
     await new Promise((pronto) => setTimeout(pronto, 150));
   }
 }
+
+// Leitor de bipar (Bluetooth ou USB): o celular recebe como teclado, os números chegam em rajada e terminam em Enter.
+// Gente digitando é bem mais lenta, então só vale como leitura o que veio rápido e com pelo menos 6 caracteres.
+const LEITOR_INTERVALO_MS = 60, LEITOR_MINIMO = 6;
+function juntarTecla(estado, tecla, ms) {
+  const fim = tecla === "Enter" || tecla === "Tab";
+  if (fim) {
+    const lido = estado.texto.length >= LEITOR_MINIMO && !estado.lento ? estado.texto : "";
+    return { estado: { texto: "", ultimo: ms, lento: false }, lido };
+  }
+  if (tecla.length !== 1) return { estado, lido: "" };
+  const novo = ms - estado.ultimo > 250 || !estado.texto;
+  return { estado: { texto: novo ? tecla : estado.texto + tecla, ultimo: ms,
+    lento: novo ? false : estado.lento || ms - estado.ultimo > LEITOR_INTERVALO_MS }, lido: "" };
+}
+// fim de juntarTecla
+
+// As caixas que um código bipado pode conferir agora: só as que ainda estão para separar/carregar, nesta parte.
+function caixasDoBip(achado, pendentes) {
+  const servem = achado.tipo === "caixa"
+    ? pendentes.filter((v) => achado.caixas.some((x) => x.codigo === v.codigo && (v.volumes <= 1 || x.volume === v.volume)))
+    : achado.tipo === "produto" ? pendentes.filter((v) => achado.caixas.some((x) => x.codigo === v.codigo)) : [];
+  // Duas unidades na mesma parada são a mesma escolha: vai a primeira que falta.
+  const vistas = new Set();
+  return servem.filter((v) => {
+    const chave = `${v.parada}|${v.codigo}|${v.volume}`;
+    return !vistas.has(chave) && vistas.add(chave);
+  });
+}
+// fim de caixasDoBip
+
+let leitorFisico = { texto: "", ultimo: 0, lento: false }, aoLerNoLeitor = null, avisoDoLeitor = null;
+
+function avisarLeitor(classe, texto, opcoes) {
+  if (avisoDoLeitor) avisoDoLeitor.remove();
+  if (avisoAberto) avisoAberto.remove();
+  const aviso = el("div", "toast leitor " + classe);
+  aviso.append(el("span", "", texto));
+  (opcoes || []).forEach((b) => aviso.append(b));
+  document.body.append(aviso);
+  avisoDoLeitor = aviso;
+  if (!opcoes) setTimeout(() => { if (avisoDoLeitor === aviso) { aviso.remove(); avisoDoLeitor = null; } }, 3500);
+}
+
+function conferirPeloLeitor(v, confirmada) {
+  if (avisoDoLeitor) { avisoDoLeitor.remove(); avisoDoLeitor = null; }
+  registrar(v, "C", confirmada, 1);
+  if (navigator.vibrate) navigator.vibrate(120);
+  bip("ok");
+  const cartao = app.querySelector(`.volume[data-caixa="${v.indice}"]`);
+  if (cartao) return redesenhar(v, cartao);
+  salvar();
+  telaLista();
+}
+
+function lerPeloLeitor(bruto) {
+  if (!sessao || soAcompanha()) return;
+  if (aoLerNoLeitor && aoLerNoLeitor(bruto)) return;
+  aoLerNoLeitor = null;
+  if (ehRecebimento()) {
+    if (telaRec === "conferencia") lerBruto(bruto, "leitor");
+    return;
+  }
+  if (!naLista) return;
+  liberarSom();
+  const achado = acharCaixas(volumes, rota.b || {}, bruto);
+  const opcoes = caixasDoBip(achado, abasAgora().a);
+  if (!opcoes.length) {
+    bipLimitado("erro");
+    if (achado.caixas && achado.caixas.length) {
+      return avisarLeitor("laranja", `${nomeDaCaixa(achado.caixas[0])}: já ${sessao.pa === "C" ? "carregado" : "separado"} ou fora desta parte.`);
+    }
+    return avisarLeitor("erro", `Código ${normalizarCodigo(bruto)} não é de nenhuma caixa desta rota.`);
+  }
+  // Mesmo produto em mais de uma parada, ou EAN do produto sem dizer o volume: quem bipou escolhe.
+  if (opcoes.length === 1 && !repetidos.has(opcoes[0].descricao)) return conferirPeloLeitor(opcoes[0], false);
+  bip("atencao");
+  avisarLeitor("laranja", `${opcoes[0].descricao}: qual caixa?`, [
+    ...opcoes.slice(0, 6).map((v) => botao("btn amarelo", `Parada ${v.parada}${v.volumes > 1 ? ` · vol ${v.volume}/${v.volumes}` : ""}`,
+      () => conferirPeloLeitor(v, true))),
+    botao("btn", "Nenhuma", () => { avisoDoLeitor.remove(); avisoDoLeitor = null; })]);
+}
+
+document.addEventListener("keydown", (evento) => {
+  const alvo = evento.target;
+  // Bipar com a busca aberta continua pesquisando, como já era.
+  if (alvo && (alvo.tagName === "INPUT" || alvo.tagName === "TEXTAREA" || alvo.isContentEditable)) return;
+  const { estado, lido } = juntarTecla(leitorFisico, evento.key, performance.now());
+  leitorFisico = estado;
+  if (!lido) return;
+  // O Enter do leitor não pode apertar o último botão tocado.
+  evento.preventDefault();
+  lerPeloLeitor(lido);
+});
 
 function resumo() {
   const lista = visiveis();
