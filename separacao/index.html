@@ -339,6 +339,8 @@
   .rc-sobra.pendente { border-color: var(--amarelo); }
   .rc-sobra .situacao.ecom { color: #C4B5FD; }
   .rc-sobra .situacao.sem { color: var(--laranja); }
+  .rc-sobra .situacao.am { color: var(--laranja); font-weight: 700; }
+  .rc-secao { font: 600 .78rem var(--titulo); letter-spacing: .16em; text-transform: uppercase; color: var(--suave); margin: 14px 2px 8px; }
   .rc-sobra .rc-cand { margin-top: 10px; }
   .rc-sobra .acoes-rc { display: flex; gap: 10px; margin-top: 10px; }
   .rc-sobra .acoes-rc .btn { min-height: 38px; font-size: .86rem; margin: 0; }
@@ -2806,7 +2808,7 @@ function atualizarRec() {
   const linhaDasAbas = el("div", "abas rec4");
   [["a", "A conferir"], ["f", "Conferidos"], ["n", "Não veio"], ["s", "Sobras"]].forEach(([chave, nome]) => {
     const aba = botao(`aba aba-${chave}${chave === abaRec ? " aberta" : ""}`, "", () => { abaRec = chave; listaCheia = false; atualizarRec(); });
-    aba.append(el("b", "", String(chave === "s" ? (sessao.x || []).length : abas[chave].length)), el("span", "", nome));
+    aba.append(el("b", "", String(chave === "s" ? (sessao.x || []).length + totalAMais() : abas[chave].length)), el("span", "", nome));
     linhaDasAbas.append(aba);
   });
   faltando.append(linhaDasAbas);
@@ -2885,12 +2887,45 @@ function listaAConferir(lugar, pendentes) {
   }
 }
 
+// O a mais é produto da carga além do romaneio; a sobra é código que não é de nenhum documento. Os dois vão para o
+// chamado, então a aba mostra os dois, o a mais em cima, um cartão por produto e volume.
+function aMaisPorProduto() {
+  const grupos = new Map();
+  (sessao.q || []).forEach((q) => {
+    const v = volumes[q[3]];
+    if (!v) return;
+    const g = grupos.get(grupoDaCaixa(v)) || { v, mais: 0, segundos: 0 };
+    g.mais += qtdDoAMais(q);
+    g.segundos = Math.max(g.segundos, q[2]);
+    grupos.set(grupoDaCaixa(v), g);
+  });
+  return [...grupos.values()].filter((g) => g.mais > 0).sort((a, b) => b.segundos - a.segundos);
+}
+
 // Sobras: o que esta pessoa leu e não é de nenhum documento. Com e-commerce esperando o produto, dá para confirmar.
 function listaDeSobras(lugar) {
   const lista = sessao.x || [];
-  if (!lista.length) {
+  const aMais = aMaisPorProduto();
+  if (!lista.length && !aMais.length) {
     lugar.append(el("div", "caixa vazia", "Nenhuma sobra ainda."));
     return;
+  }
+  if (aMais.length) {
+    lugar.append(el("div", "rc-secao", `A mais que o romaneio · ${totalAMais()}`));
+    aMais.forEach(({ v, mais, segundos }) => {
+      const caixas = doMesmoProduto(v);
+      const feitas = caixas.filter((x) => chegou(x.indice)).length;
+      const cartao = el("div", "volume rc-sobra amais");
+      cartao.append(el("div", "nome", nomeDoVolume(v)),
+        el("div", "sub", `romaneio ${caixas.length} · chegou ${feitas + mais} · última leitura ${hora(sessao.i + segundos)} · ${sessao.n}`),
+        el("div", "situacao am", `+${mais} a mais que o romaneio`));
+      const acoes = el("div", "acoes-rc");
+      acoes.append(botao("btn", "Desfazer 1", () => desfazerAMais(caixas)));
+      if (mais >= A_MAIS_PARA_DIGITAR) acoes.append(botao("btn amarelo", "Informar quantidade", () => telaQuantidadeAMais(caixas)));
+      cartao.append(acoes);
+      lugar.append(cartao);
+    });
+    if (lista.length) lugar.append(el("div", "rc-secao", `Fora da carga · ${lista.length}`));
   }
   [...lista].reverse().forEach(([codigo, , segundos]) => {
     const confirmadas = ((sessao.y || {})[codigo] || []).map((i) => ecomVols[i - volumes.length]).filter(Boolean);
