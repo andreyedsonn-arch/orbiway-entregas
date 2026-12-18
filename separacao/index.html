@@ -110,6 +110,7 @@
   .volume.inteira.conferido .situacao { color: #0f6b37; }
   .volume.inteira.faltou .situacao { color: #8a3a00; }
   .acoes { display: grid; grid-template-columns: 1.4fr 1fr; gap: 10px; margin-top: 12px; }
+  .acoes.tres { grid-template-columns: 1.2fr .8fr 1fr; }
   .pergunta { margin-top: 12px; font-weight: 700; }
   .btn { width: 100%; min-height: 48px; border: 1px solid var(--linha); border-radius: 12px; background: #111113;
     color: var(--texto); font-weight: 700; cursor: pointer; padding: 8px 10px; }
@@ -290,6 +291,9 @@
     border-radius: 16px; padding: 10px 18px; margin-bottom: 4px; }
   .digitos b { font-family: var(--titulo); font-size: 2.3rem; letter-spacing: .4em; }
   .digitos span { color: var(--suave); font-size: .8rem; }
+  .digitos-previa { color: var(--suave); font-size: .9rem; margin-top: 10px; }
+  .digitos-previa.ok { color: var(--verde); }
+  .digitos-previa.amais { color: var(--laranja); }
   .teclado { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
   .tecla { height: 50px; border-radius: 12px; background: #1C1D23; color: var(--texto); border: 1px solid var(--linha);
     font-size: 1.35rem; font-weight: 700; cursor: pointer; }
@@ -2453,7 +2457,7 @@ function tratarLeitura(bruto, formato, codigo) {
   const proximo = proximoDoProduto(r.caixas);
   if (!proximo) return jaChegouTudo(r.caixas, codigo, formato);
   conferirRec(proximo, 1);
-  mostrarConferido(proximo);
+  mostrarConferido(proximo, false, codigo);
 }
 
 function conferirRec(v, como, avaria) {
@@ -2674,21 +2678,34 @@ function mostrarAMais(caixas) {
 // do formato da etiqueta, no mesmo código do último a mais do produto.
 function registrarQuantidadeAMais(caixas, quantidade) {
   if (soAcompanha() || quantidade < 1) return;
-  const lista = sessao.q || (sessao.q = []);
   const grupo = grupoDaCaixa(caixas[0]);
-  const ultima = [...lista].reverse().find((q) => volumes[q[3]] && grupoDaCaixa(volumes[q[3]]) === grupo);
+  const ultima = [...(sessao.q || [])].reverse().find((q) => volumes[q[3]] && grupoDaCaixa(volumes[q[3]]) === grupo);
   if (!ultima) return;
-  if (lista.length >= MAX_LEITURAS) return limiteDoAMais();
-  const segundos = segundosAgora();
-  const formato = `qtd:${quantidade}`;
-  lista.push([ultima[0], formato, segundos, caixas[0].indice, quantidade]);
-  salvar();
-  leituraRec("amais", ultima[0], formato, segundos);
+  if (!aMaisDigitado(caixas, ultima[0], quantidade)) return;
   atualizarRec();
   mostrarAMais(caixas);
 }
 
+// Uma leitura só com a quantidade no lugar do formato da etiqueta: o PC soma como se fossem N bipes do código.
+function aMaisDigitado(caixas, codigo, quantidade) {
+  const lista = sessao.q || (sessao.q = []);
+  if (lista.length >= MAX_LEITURAS) { limiteDoAMais(); return false; }
+  const segundos = segundosAgora();
+  const formato = `qtd:${quantidade}`;
+  lista.push([codigo.slice(0, 60), formato, segundos, caixas[0].indice, quantidade]);
+  (sessao.k || (sessao.k = {}))[grupoDaCaixa(caixas[0])] = 1;
+  salvar();
+  leituraRec("amais", codigo, formato, segundos);
+  return true;
+}
+
 function telaQuantidadeAMais(caixas) {
+  telaDeQuantidade(caixas, `já contado: +${aMaisDoGrupo(caixas[0])} a mais`, "caixas a mais", () => null, 9999,
+    (n) => registrarQuantidadeAMais(caixas, n));
+}
+
+// Teclado de quantidade: a prévia diz como fica o produto antes de confirmar; acima do máximo não deixa digitar.
+function telaDeQuantidade(caixas, chip, unidade, previa, maximo, aoConfirmar) {
   let digitos = "";
   const fundo = el("div", "rc-digitando");
   const fechar = () => fundo.remove();
@@ -2701,10 +2718,12 @@ function telaQuantidadeAMais(caixas) {
   function desenhar() {
     rolagem.innerHTML = "";
     const alvo = el("div", "rc-alvo");
-    alvo.append(el("div", "nome", nomeDoVolume(caixas[0])), el("div", "chips", `já contado: +${aMaisDoGrupo(caixas[0])} a mais`));
+    alvo.append(el("div", "nome", nomeDoVolume(caixas[0])), el("div", "chips", chip));
     const mostrador = el("div", "digitos");
-    mostrador.append(el("b", "", digitos || "·"), el("span", "", "caixas a mais"));
+    mostrador.append(el("b", "", digitos || "·"), el("span", "", unidade));
     rolagem.append(alvo, mostrador);
+    const texto = Number(digitos) ? previa(Number(digitos)) : null;
+    if (texto) rolagem.append(el("div", "digitos-previa " + (texto[1] || ""), texto[0]));
     base.innerHTML = "";
     const teclado = el("div", "teclado");
     ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "✓"].forEach((t) => {
@@ -2713,14 +2732,86 @@ function telaQuantidadeAMais(caixas) {
         else if (t === "✓") {
           if (!Number(digitos)) return;
           fechar();
-          return registrarQuantidadeAMais(caixas, Number(digitos));
-        } else if (digitos.length < 4) digitos = (digitos + t).replace(/^0+/, "");
+          return aoConfirmar(Number(digitos));
+        } else if (digitos.length < 4 && Number(digitos + t) <= maximo) digitos = (digitos + t).replace(/^0+/, "");
         desenhar();
       }));
     });
     base.append(teclado);
   }
   desenhar();
+}
+
+// Produto com muitas caixas iguais (ventilador de 50): em vez de bipar uma por uma, digita quantas chegaram. Vale a
+// partir de QTD_MINIMA caixas do produto na carga, para não virar atalho de conferir sem olhar.
+const QTD_MINIMA = 10;
+const aceitaQuantidade = (v) => doMesmoProduto(v).length >= QTD_MINIMA;
+
+// Código para o que passar do romaneio: o lido, senão o primeiro do cadastro daquele volume. Sem nenhum, não há
+// como o PC achar o produto, então a quantidade para no que falta.
+function codigoParaAMais(v, lido) {
+  if (lido) return lido;
+  const porVolume = (rota.b || {})[v.codigo] || {};
+  const lista = porVolume[String(v.volume)] || porVolume[v.volumes > 1 ? "" : "0"] || Object.values(porVolume)[0] || [];
+  return lista[0] || "";
+}
+
+function telaQuantidadeRec(v, lido) {
+  const caixas = doMesmoProduto(v);
+  const feitas = caixas.filter((x) => chegou(x.indice)).length;
+  const falta = caixas.length - feitas;
+  const codigo = codigoParaAMais(v, lido);
+  const previa = (n) => {
+    if (n < falta) return [`fica ${feitas + n} de ${caixas.length} · ${falta - n === 1 ? "falta 1" : `faltam ${falta - n}`}`];
+    if (n === falta) return [`fica ${caixas.length} de ${caixas.length} · produto completo`, "ok"];
+    return [`fica ${caixas.length} de ${caixas.length} · +${n - falta} a mais que o romaneio`, "amais"];
+  };
+  telaDeQuantidade(caixas, `já conferido: ${feitas} de ${caixas.length}`, "caixas chegando agora", previa,
+    codigo ? 9999 : falta, (n) => conferirQuantidade(caixas, n, codigo));
+}
+
+function conferirQuantidade(caixas, quantidade, codigo) {
+  if (soAcompanha() || quantidade < 1) return;
+  const lote = [];
+  for (let i = 0; i < quantidade; i++) {
+    const v = proximoDoProduto(caixas.filter((x) => !lote.includes(x)));
+    if (!v) break;
+    lote.push(v);
+  }
+  const segundos = segundosAgora();
+  // "Digitado" no PC: dá para separar o que foi bipado do que foi contado.
+  lote.forEach((v) => {
+    sessao.m[v.indice] = ["C", segundos, 0, 2];
+    empurrarRec(ids[v.indice], "ok", segundos, 2);
+  });
+  salvar();
+  const aMais = quantidade - lote.length;
+  if (aMais > 0 && codigo) aMaisDigitado(caixas, codigo, aMais);
+  if (navigator.vibrate) navigator.vibrate(120);
+  bip(aMais > 0 ? "atencao" : "ok");
+  atualizarRec();
+  mostrarQuantidade(caixas, lote, aMais > 0 && codigo ? aMais : 0);
+  if (lote.length) piscarConferidos();
+}
+
+function mostrarQuantidade(caixas, lote, aMais) {
+  const cartao = el("div", "rc-cartao" + (aMais ? " amais" : ""));
+  cartao.append(el("div", "tit", `✓ ${quantos(lote.length, "caixa conferida", "caixas conferidas")}` + (aMais ? ` · +${aMais} a mais` : "")),
+    el("div", "nome", nomeDoVolume(caixas[0])), contadorDoProduto(caixas, aMaisDoGrupo(caixas[0])));
+  const acoes = el("div", "acoes-rc");
+  acoes.append(botao("btn", "Desfazer", () => {
+    lote.forEach((v) => {
+      if (!sessao.m[v.indice]) return;
+      delete sessao.m[v.indice];
+      empurrarRec(ids[v.indice], "desfeito", segundosAgora(), 2);
+    });
+    salvar();
+    if (aMais) return desfazerAMais(caixas);
+    atualizarRec();
+    pintarCartao(el("div", "rc-cartao atencao", "Desfeito: a quantidade voltou para a lista."));
+  }));
+  cartao.append(acoes);
+  pintarCartao(cartao);
 }
 
 function desfazerAMais(caixas) {
@@ -2756,7 +2847,7 @@ function pintarCartao(cartao) {
   lugar.append(cartao);
 }
 
-function mostrarConferido(v, daLista) {
+function mostrarConferido(v, daLista, lido) {
   const marca = sessao.m[v.indice];
   const avaria = marca && marca[0] === "A";
   const cartao = el("div", `rc-cartao ${avaria ? "avaria" : CLASSE_DO_DESTINO[v.cd] === "entrega" ? "" : CLASSE_DO_DESTINO[v.cd]}`);
@@ -2767,6 +2858,9 @@ function mostrarConferido(v, daLista) {
   const acoes = el("div", "acoes-rc");
   if (!avaria) acoes.append(botao("btn nao", "Avariado", () => { conferirRec(v, marca ? marca[3] : 3, true); mostrarConferido(v); }));
   acoes.append(botao("btn", "Desfazer", () => { desfazerRec(v); pintarCartao(el("div", "rc-cartao atencao", "Volume desfeito: voltou para a lista.")); }));
+  if (!avaria && aceitaQuantidade(v) && doMesmoProduto(v).some((x) => !chegou(x.indice))) {
+    acoes.append(botao("btn amarelo", "Quantidade", () => telaQuantidadeRec(v, lido || "")));
+  }
   cartao.append(acoes);
   pintarCartao(cartao);
   if (daLista) piscarConferidos();
@@ -2868,14 +2962,16 @@ function listaAConferir(lugar, pendentes) {
       linha.append(el("span", "selo" + (varios ? " varios" : ""), rotulo), el("b", l.feitos === l.total ? "ok" : "", `${l.feitos} de ${l.total}`));
       if (livres.length) {
         const proximo = proximoDoProduto(livres);
-        const acoes = el("div", "acoes");
+        const comQtd = aceitaQuantidade(proximo);
+        const acoes = el("div", comQtd ? "acoes tres" : "acoes");
         acoes.append(botao("btn verde", "Conferir", () => {
           if (linha.classList.contains("saindo")) return;
           linha.classList.add("saindo");
           // Primeiro o volume sai da lista (meio segundo), depois marca: a lista redesenha sem ele.
           setTimeout(() => { conferirRec(proximo, 3); mostrarConferido(proximo, true); }, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 550);
-        }),
-          botao("btn nao", "Não veio", () => naoVeioRec(proximo)));
+        }));
+        if (comQtd) acoes.append(botao("btn amarelo", "Qtd", () => telaQuantidadeRec(proximo, "")));
+        acoes.append(botao("btn nao", "Não veio", () => naoVeioRec(proximo)));
         linha.append(acoes);
       }
       bloco.append(linha);
