@@ -1092,6 +1092,13 @@ const VOLTAS_DO_PIN = 20000;
 const TENTATIVAS_DO_PIN = 5, MINUTOS_DA_TRAVA = 5;
 const ICONE_OLHO = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
 const chaveDoNome = (nome) => String(nome == null ? "" : nome).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+// Quarta posição da lista cf: a partir de quantas caixas este conferente digita a quantidade. Link antigo não traz.
+function minimoDoConferente(lista, nome, padrao) {
+  const achou = (lista || []).find(([n]) => chaveDoNome(n) === chaveDoNome(nome));
+  const qtd = achou ? Number(achou[3]) : NaN;
+  return Number.isInteger(qtd) && qtd >= 2 && qtd < padrao ? qtd : padrao;
+}
+// fim de minimoDoConferente
 const emHex = (bytes) => Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
 
 async function impressaoDoPin(idDoLink, nome, pin, salEmHex) {
@@ -2745,7 +2752,9 @@ function telaDeQuantidade(caixas, chip, unidade, previa, maximo, aoConfirmar) {
 // Produto com muitas caixas iguais (ventilador de 50): em vez de bipar uma por uma, digita quantas chegaram. Vale a
 // partir de QTD_MINIMA caixas do produto na carga, para não virar atalho de conferir sem olhar.
 const QTD_MINIMA = 10;
-const aceitaQuantidade = (v) => doMesmoProduto(v).length >= QTD_MINIMA;
+// Só com PIN: sem ele o nome é digitado livre e qualquer um entraria como quem foi liberado.
+const minimoDaQuantidade = () => (exigePin() && sessao && !sessao.so ? minimoDoConferente(conferentesDoLink(), sessao.n, QTD_MINIMA) : QTD_MINIMA);
+const aceitaQuantidade = (v) => doMesmoProduto(v).length >= minimoDaQuantidade();
 
 // Código para o que passar do romaneio: o lido, senão o primeiro do cadastro daquele volume. Sem nenhum, não há
 // como o PC achar o produto, então a quantidade para no que falta.
