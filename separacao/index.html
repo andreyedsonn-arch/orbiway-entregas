@@ -306,6 +306,14 @@
   .rc-bloco .nome { font-weight: 700; overflow-wrap: anywhere; }
   .rc-bloco .btn { margin-top: 10px; }
   .abas.rec4 { grid-template-columns: repeat(4, 1fr); }
+  /* Contagem do estoque (link com m = "E"). */
+  .abas.duas { grid-template-columns: repeat(2, 1fr); }
+  .ct-um { display: grid; grid-template-columns: 56px 1fr 56px; gap: 8px; margin-top: 12px; }
+  .ct-um .btn { font-size: 1.5rem; padding: 0; }
+  .ct-um .ct-campo { font-size: 1.5rem; }
+  .ct-grade { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 12px; }
+  .ct-grade label span { display: block; text-align: center; font-size: .8rem; color: var(--suave); margin-bottom: 4px; }
+  .ct-campo { text-align: center; padding: 12px 4px; font-size: 1.15rem; min-width: 0; }
   .busca { position: fixed; inset: 0; z-index: 18; background: var(--bg); display: flex; flex-direction: column; }
   .busca header { padding: calc(12px + env(safe-area-inset-top)) 18px 8px; display: flex; justify-content: space-between;
     align-items: center; }
@@ -815,13 +823,20 @@ async function abrir(codigo) {
   } catch (e) {
     throw new Error(LINK_CORTADO);
   }
-  if (!dados || dados.v !== 1 || !Array.isArray(dados.p)) throw new Error("Link inválido. Peça um novo link para o CD.");
+  if (!dados || dados.v !== 1 || !Array.isArray(dados.m === "E" ? dados.i : dados.p)) throw new Error("Link inválido. Peça um novo link para o CD.");
   return dados;
 }
 
 function iniciar(dados, codigo) {
   rota = dados;
   if (codigo && location.hash !== "#s." + codigo) history.replaceState(null, "", "#s." + codigo);
+  if (rota.m === "E") {
+    volumes = [];
+    ecomVols = [];
+    repetidos = new Map();
+    ligarTempoReal();
+    return iniciarContagem();
+  }
   volumes = listarVolumes(rota.p);
   ecomVols = rota.m === "R" ? listarEcom(rota.e || [], volumes.length) : [];
   const paradas = new Map();
@@ -875,13 +890,13 @@ function aparelho() {
   return id;
 }
 
-async function chamarNuvem(endereco, chave, funcao, corpo) {
+async function chamarNuvem(endereco, chave, funcao, corpo, consulta) {
   const cabecalhos = { apikey: chave, "Content-Type": "application/json" };
   if (chave.startsWith("eyJ")) cabecalhos.Authorization = "Bearer " + chave;
   const limite = new AbortController();
   const cronometro = setTimeout(() => limite.abort(), 8000);
   try {
-    const resposta = await fetch(`${endereco}/rest/v1/rpc/${funcao}`,
+    const resposta = await fetch(`${endereco}/rest/v1/rpc/${funcao}${consulta || ""}`,
       { method: "POST", headers: cabecalhos, body: JSON.stringify(corpo), signal: limite.signal });
     return [resposta.status, await resposta.text()];
   } catch (e) {
@@ -955,7 +970,7 @@ async function enviarFila() {
         break;
       }
       // Leitura recusada (ou função ainda não criada no Supabase) não assusta ninguém: vai no resultado do WhatsApp.
-      if (decisao.aviso && !item.f) avisoDaNuvem = decisao.aviso;
+      if (decisao.aviso && (!item.f || item.avisa)) avisoDaNuvem = item.avisa ? AVISO_DA_CONTAGEM : decisao.aviso;
       fila.shift();
       guardar("orbiway:fila", fila);
     }
@@ -967,6 +982,7 @@ async function enviarFila() {
 
 async function buscarAndamento() {
   if (ehRecebimento()) return buscarAndamentoRec();
+  if (ehContagem()) return buscarAndamentoE();
   const rt = tempoReal();
   if (!rt || !sessao || navigator.onLine === false || document.visibilityState === "hidden") return;
   const [status, texto] = await chamarNuvem(rt.u, rt.k, "andamento_da_rota", { p_link: rt.l });
@@ -1027,7 +1043,7 @@ function avisarSumido(cartao, i) {
 function pintarEstado() {
   const lugar = document.getElementById("estado-rt");
   if (!lugar) return;
-  const marcas = fila.filter((item) => !item.f).length;
+  const marcas = fila.filter((item) => !item.f || item.avisa).length;
   const espera = marcas ? `${marcas} aguardando envio` : "";
   lugar.textContent = [espera, avisoDaNuvem].filter(Boolean).join(" · ");
 }
@@ -1036,7 +1052,7 @@ function ligarTempoReal() {
   clearInterval(relogio);
   linhasDaNuvem = [];
   avisoDaNuvem = "";
-  ids = idsDosVolumes(rota.p).concat(rota.m === "R" ? idsDoEcom(rota.e || []) : []);
+  ids = rota.m === "E" ? [] : idsDosVolumes(rota.p).concat(rota.m === "R" ? idsDoEcom(rota.e || []) : []);
   outros = {};
   sumidos = {};
   const rt = tempoReal();
@@ -2034,6 +2050,18 @@ function lerPeloLeitor(bruto) {
   if (!sessao || soAcompanha()) return;
   if (aoLerNoLeitor && aoLerNoLeitor(bruto)) return;
   aoLerNoLeitor = null;
+  if (ehContagem()) {
+    if (!naContagem) return;
+    liberarSom();
+    const r = resultadoDoBip(bruto);
+    if (!r.ok) {
+      bipLimitado("erro");
+      return avisarLeitor("erro", r.mensagem);
+    }
+    bip("ok");
+    if (navigator.vibrate) navigator.vibrate(60);
+    return irParaOItem(r);
+  }
   if (ehRecebimento()) {
     if (telaRec === "conferencia") lerBruto(bruto, "leitor");
     return;
@@ -3537,6 +3565,439 @@ function iniciarRecebimento() {
   outrosRec = {};
   telaPreviaRec();
 }
+
+// inicio da contagem do estoque
+// ---------------------------------------------------------------------------
+// Contagem do estoque do CD (link com m = "E"). Cada produto tem uma ou mais caixas (volumes) e a pessoa digita
+// quantas achou de cada uma. O celular só guarda e mostra o que foi contado.
+// ---------------------------------------------------------------------------
+const ehContagem = () => Boolean(rota) && rota.m === "E";
+const AVISO_DA_CONTAGEM = "O tempo real recusou uma contagem. Avise o CD.";
+const LIMITE_DA_CONTAGEM = 100000;
+let itensE = [], nuvemE = { itens: {}, recontar: {} }, abaE = "a", digitadoE = {}, editandoE = null, mostradaE = "", naContagem = false;
+
+// A contagem mais recente de cada volume, de qualquer pessoa, e o pedido de recontagem de cada produto.
+function contagemMaisRecente(linhas) {
+  const itens = {}, recontar = {};
+  linhas.forEach((l) => {
+    const chave = l.codigo + "|" + l.armazem;
+    const quando = Date.parse(l.quando);
+    if (l.tipo === "recontar") {
+      recontar[chave] = Math.max(recontar[chave] || 0, quando);
+      return;
+    }
+    if (l.tipo !== "contagem") return;
+    const item = itens[chave] || (itens[chave] = { volumes: {}, quando: 0, pessoa: "" });
+    const atual = item.volumes[l.volume];
+    if (!atual || quando >= atual[1]) item.volumes[l.volume] = [l.quantidade, quando, l.pessoa];
+    if (quando >= item.quando) { item.quando = quando; item.pessoa = l.pessoa; }
+  });
+  return { itens, recontar };
+}
+// fim de contagemMaisRecente
+
+// Onde o produto está agora: junta o que este celular contou (minhas: { q: [quantidades], t: instante }) com o que veio
+// da nuvem. A recontagem vale até chegar uma contagem do produto depois do pedido.
+function situacaoDoItem(totalVolumes, minhas, nuvem, pedidaEm, minhaPessoa) {
+  const por = {};
+  if (nuvem) Object.entries(nuvem.volumes).forEach(([v, [q, quando, pessoa]]) => { por[Number(v)] = { q, quando, pessoa }; });
+  if (minhas) {
+    minhas.q.forEach((q, i) => {
+      if (!por[i + 1] || minhas.t >= por[i + 1].quando) por[i + 1] = { q, quando: minhas.t, pessoa: minhaPessoa };
+    });
+  }
+  const contados = Object.keys(por).map(Number).filter((v) => v >= 1 && v <= totalVolumes);
+  const ultimo = contados.reduce((mais, v) => (!mais || por[v].quando >= mais.quando ? por[v] : mais), null);
+  const quando = ultimo ? ultimo.quando : 0;
+  const completo = contados.length === totalVolumes;
+  const recontar = Boolean(pedidaEm) && pedidaEm > quando;
+  return { quantidades: Array.from({ length: totalVolumes }, (_, i) => (por[i + 1] ? por[i + 1].q : null)),
+    contados: contados.length, completo, quando, pessoa: ultimo ? ultimo.pessoa : "", recontar,
+    aba: recontar ? "r" : completo ? "f" : "a" };
+}
+// fim de situacaoDoItem
+
+// "Confirmar contagem" só libera com todos os campos preenchidos com um número inteiro.
+function podeConfirmar(valores, totalVolumes) {
+  return valores.length === totalVolumes
+    && valores.every((v) => /^\d{1,6}$/.test(String(v).trim()) && Number(v) <= LIMITE_DA_CONTAGEM);
+}
+// fim de podeConfirmar
+
+// Para qual produto vai o código bipado: o que ainda precisa de contagem, com a recontagem na frente.
+function itemDoBip(caixas, abasDosItens) {
+  const ordem = { r: 0, a: 1, f: 2 };
+  return [...new Set(caixas.map((c) => c.item))]
+    .sort((x, y) => ordem[abasDosItens[x]] - ordem[abasDosItens[y]] || x - y)[0];
+}
+// fim de itemDoBip
+
+function montarItensE() {
+  itensE = rota.i.map(([codigo, armazem, descricao, quantidade], indice) => ({
+    indice, codigo, armazem, descricao, volumes: Math.max(1, Number(quantidade) || 1), chave: codigo + "|" + armazem }));
+  // Uma entrada por volume: é a lista que o leitor de código de barras da separação já sabe procurar.
+  volumes = [];
+  itensE.forEach((it) => {
+    for (let v = 1; v <= it.volumes; v++) {
+      volumes.push({ indice: volumes.length, item: it.indice, codigo: it.codigo, descricao: it.descricao, volume: v, volumes: it.volumes });
+    }
+  });
+}
+
+const estadoDoItem = (it) => situacaoDoItem(it.volumes, sessao.m[it.chave], nuvemE.itens[it.chave],
+  nuvemE.recontar[it.chave], sessao.n);
+
+function abasE() {
+  const todos = itensE.map((it) => ({ it, s: estadoDoItem(it) }));
+  const recontar = todos.filter((x) => x.s.aba === "r");
+  return { a: [...recontar, ...todos.filter((x) => x.s.aba === "a")],
+    f: todos.filter((x) => x.s.aba === "f").sort((x, y) => y.s.quando - x.s.quando), r: recontar };
+}
+
+const assinaturaE = () => itensE.map((it) => { const s = estadoDoItem(it); return s.aba + s.contados + ":" + s.quando; }).join("|");
+const campoEmFoco = () => Boolean(document.activeElement && document.activeElement.classList
+  && document.activeElement.classList.contains("ct-campo"));
+const tituloDaContagem = () => `${rota.g} · parte ${String(rota.pt).split(" ")[0]}`;
+
+function iniciarContagem() {
+  montarItensE();
+  nuvemE = { itens: {}, recontar: {} };
+  abaE = "a";
+  digitadoE = {};
+  editandoE = null;
+  if (!tempoReal()) avisoDaNuvem = "Sem tempo real: o CD não recebe esta contagem.";
+  if (temCodigos() && navigator.mediaDevices) prepararLeitor().catch(() => {});
+  telaNomeE();
+}
+
+function telaNomeE() {
+  naContagem = false;
+  const escolha = { n: lembrar("orbiway:nome") || "" };
+  cabecalho("Orbiway · Contagem do estoque", tituloDaContagem(), `${quantos(itensE.length, "produto", "produtos")} · ${quantos(volumes.length, "volume", "volumes")}`, true);
+  app.innerHTML = "";
+  rodape.className = "rodape";
+  rodape.innerHTML = "";
+  const entrar = (nome, pin) => {
+    const nova = { pa: "E", pt: "", n: nome };
+    sessao = lembrar(chaveSessao(nova)) || { ...nova, i: Math.floor(agora()), m: {}, x: [] };
+    if (pin) sessao.pin = pin;
+    guardar("orbiway:nome", nome);
+    salvar();
+    abaE = "a";
+    telaContagem();
+  };
+  if (exigePin()) {
+    const quem = el("div");
+    app.append(quem);
+    escolherConferente(quem, entrar, () => { entrarSoAcompanhando("E", ""); abaE = "a"; telaContagem(); });
+    // Quem já entrou com PIN neste celular volta direto.
+    sessaoSalvaValida().then((salva) => {
+      if (!salva || !document.querySelector(".nomes")) return;
+      sessao = salva;
+      abaE = "a";
+      telaContagem();
+    });
+    return;
+  }
+  const comecar = botao("btn amarelo", "Começar", () => entrar(escolha.n.trim().replace(/\s+/g, " ")));
+  const liberar = () => {
+    const nome = escolha.n.trim().replace(/\s+/g, " ");
+    comecar.disabled = nome.length < (tempoReal() ? 2 : 1);
+    comecar.textContent = !comecar.disabled && lembrar(chaveSessao({ pa: "E", pt: "", n: nome })) ? "Continuar de onde parou" : "Começar";
+  };
+  const campo = el("input", "campo");
+  campo.placeholder = "Digite seu nome";
+  campo.maxLength = 40;
+  campo.value = escolha.n;
+  campo.oninput = () => { escolha.n = campo.value; liberar(); };
+  app.append(el("div", "rotulo", "Seu nome"), campo);
+  rodape.append(comecar);
+  liberar();
+}
+
+function topoDaContagem(abas) {
+  const total = itensE.length, falta = total - abas.f.length;
+  cabecalho("Orbiway · Contagem do estoque", tituloDaContagem(), soAcompanha() ? "só acompanhando" : `${sessao.n} · desde ${hora(sessao.i)}`);
+  if (soAcompanha()) topo.append(faixaDeAcompanhar());
+  const contagem = el("div", "contagem");
+  contagem.append(el("span", "parte",
+    `${abas.f.length} de ${total} contados — ${falta ? `${falta === 1 ? "falta" : "faltam"} ${falta}` : "nada faltando"}`));
+  const barra = el("div", "barra");
+  const cheio = el("i");
+  cheio.style.width = (total ? (100 * abas.f.length) / total : 0) + "%";
+  barra.append(cheio);
+  const linha = el("div", "abas" + (abas.r.length ? "" : " duas"));
+  [["a", "A contar"], ["f", "Contados"], ...(abas.r.length ? [["r", "Recontar"]] : [])].forEach(([chave, nome]) => {
+    const aba = botao(`aba aba-${chave === "r" ? "n" : chave}${chave === abaE ? " aberta" : ""}`, "", () => {
+      if (chave === abaE) return;
+      abaE = chave;
+      telaContagem();
+    });
+    aba.append(el("b", "", String(abas[chave].length)), el("span", "", nome));
+    linha.append(aba);
+  });
+  topo.append(contagem, barra, linha, botao("trocar", soAcompanha() ? "Sair" : "Trocar de nome",
+    () => { if (exigePin()) sairDaSessao(); telaNomeE(); }), lugarDoEstado());
+  pintarEstado();
+}
+
+function telaContagem(daNuvem) {
+  naContagem = true;
+  naLista = false;
+  const abas = abasE();
+  if (abaE === "r" && !abas.r.length) abaE = "a";
+  mostradaE = assinaturaE();
+  topoDaContagem(abas);
+  app.innerHTML = "";
+  if (!soAcompanha() && temCodigos() && navigator.mediaDevices && abaE !== "f") {
+    app.append(botao("btn amarelo ler", "Ler código de barras", abrirCameraContagem));
+  }
+  const vazias = { a: "✓ Tudo contado.", f: "Nada contado ainda. O que você confirmar aparece aqui, o último no topo.",
+    r: "Nenhuma recontagem pedida." };
+  const lista = abas[abaE];
+  if (!lista.length) app.append(el("div", "caixa vazia" + (abaE === "a" ? " pronta" : ""), vazias[abaE]));
+  if (abaE === "a" && abas.r.length) app.append(el("div", "grupo", "Recontagem pedida"));
+  lista.forEach(({ it, s }, posicao) => {
+    if (abaE === "a" && abas.r.length && posicao === abas.r.length) app.append(el("div", "grupo", "A contar"));
+    app.append(cartaoDaContagem(it, s));
+  });
+  rodape.className = "rodape oculto";
+  rodape.innerHTML = "";
+  if (!daNuvem) window.scrollTo(0, 0);
+}
+
+function campoDaContagem(valores, i, total, aoMudar) {
+  const campo = el("input", "campo ct-campo");
+  campo.type = "text";
+  campo.inputMode = "numeric";
+  campo.pattern = "[0-9]*";
+  campo.maxLength = 6;
+  campo.autocomplete = "off";
+  campo.value = valores[i];
+  campo.setAttribute("aria-label", total > 1 ? `Volume ${i + 1} de ${total}` : "Quantidade");
+  campo.oninput = () => {
+    campo.value = campo.value.replace(/\D/g, "").slice(0, 6);
+    valores[i] = campo.value;
+    aoMudar();
+  };
+  return campo;
+}
+
+function cartaoDaContagem(it, s) {
+  const contado = s.aba === "f" && editandoE !== it.chave;
+  const cartao = el("div", "volume ct" + (contado ? " conferido" : s.recontar ? " faltou" : ""));
+  cartao.dataset.chave = it.chave;
+  cartao.append(el("div", "nome", it.descricao));
+  const selos = el("div", "selos");
+  selos.append(el("span", "selo", "ARMAZÉM " + it.armazem), el("span", "selo", "cód. " + it.codigo));
+  if (it.volumes > 1) selos.append(el("span", "selo varios", it.volumes + " volumes"));
+  cartao.append(selos);
+  if (contado) {
+    const texto = it.volumes === 1 ? quantos(s.quantidades[0], "unidade", "unidades") : s.quantidades.join(" · ");
+    cartao.append(el("div", "situacao", `✓ ${texto} · ${s.pessoa} · ${hora(s.quando / 1000)}`));
+    const corrigir = botao("trocar", "Corrigir", () => { editandoE = it.chave; delete digitadoE[it.chave]; telaContagem(true); });
+    corrigir.classList.add("so-esconde");
+    cartao.append(corrigir);
+    return cartao;
+  }
+  if (s.recontar) cartao.append(el("div", "situacao", "Recontagem pedida"));
+  const valores = digitadoE[it.chave] || (digitadoE[it.chave] = Array(it.volumes).fill(""));
+  const confirmar = botao("btn verde", "Confirmar contagem", () => {
+    registrarContagem(it, valores.map(Number));
+    delete digitadoE[it.chave];
+    editandoE = null;
+    const rolagem = window.scrollY;
+    telaContagem(true);
+    window.scrollTo(0, rolagem);
+    avisarContagem(it);
+  });
+  const atualizar = () => { confirmar.disabled = !podeConfirmar(valores, it.volumes); };
+  const campos = el("div", it.volumes === 1 ? "ct-um" : "ct-grade");
+  if (it.volumes === 1) {
+    const campo = campoDaContagem(valores, 0, 1, atualizar);
+    const ajustar = (passo) => {
+      valores[0] = String(Math.min(LIMITE_DA_CONTAGEM, Math.max(0, (Number(valores[0]) || 0) + passo)));
+      campo.value = valores[0];
+      atualizar();
+    };
+    campos.append(botao("btn so-esconde", "−", () => ajustar(-1)), campo, botao("btn so-esconde", "+", () => ajustar(1)));
+  } else {
+    campos.style.gridTemplateColumns = `repeat(${Math.min(5, it.volumes)}, 1fr)`;
+    for (let i = 0; i < it.volumes; i++) {
+      const celula = el("label");
+      celula.append(el("span", "", `${i + 1}/${it.volumes}`), campoDaContagem(valores, i, it.volumes, atualizar));
+      campos.append(celula);
+    }
+  }
+  const acoes = el("div", "acoes");
+  acoes.append(confirmar, botao("btn nao", "Não tem", () => {
+    registrarContagem(it, Array(it.volumes).fill(0));
+    delete digitadoE[it.chave];
+    editandoE = null;
+    telaContagem(true);
+    avisarContagem(it);
+  }));
+  atualizar();
+  cartao.append(campos, acoes);
+  return cartao;
+}
+
+function avisarContagem(it) {
+  if (avisoAberto) avisoAberto.remove();
+  const aviso = el("div", "toast neutro");
+  aviso.append(el("span", "", `✓ ${it.descricao.length > 42 ? it.descricao.slice(0, 40) + "…" : it.descricao} contado`));
+  document.body.append(aviso);
+  avisoAberto = aviso;
+  bip("ok");
+  if (navigator.vibrate) navigator.vibrate(80);
+  setTimeout(() => aviso.remove(), 2500);
+}
+
+// Cada volume vai como uma contagem, pela mesma fila que guarda o envio sem internet.
+function registrarContagem(it, quantidades) {
+  if (soAcompanha()) return;
+  const instante = Math.round(agora() * 1000);
+  sessao.m[it.chave] = { q: quantidades, t: instante };
+  salvar();
+  const rt = tempoReal();
+  if (!rt) return;
+  const quando = new Date(instante).toISOString();
+  quantidades.forEach((quantidade, i) => {
+    empilhar({ u: rt.u, k: rt.k, f: "registrar_contagem", avisa: true,
+      c: { p_link: rt.l, p_codigo: it.codigo, p_armazem: it.armazem, p_volume: i + 1, p_quantidade: quantidade,
+        p_pessoa: sessao.n, p_aparelho: aparelho(), p_contado_em: quando } });
+  });
+  guardar("orbiway:fila", fila);
+  pintarEstado();
+  enviarFila();
+}
+
+// O que as outras pessoas contaram e o que o CD pediu para recontar. A lista só se redesenha com algo novo e fora
+// de um campo em edição: quem está digitando não perde o número.
+async function buscarAndamentoE() {
+  const rt = tempoReal();
+  if (!rt || !sessao || navigator.onLine === false || document.visibilityState === "hidden") return;
+  const linhas = [];
+  for (;;) {
+    const [status, texto] = await chamarNuvem(rt.u, rt.k, "andamento_da_contagem", { p_link: rt.l },
+      `?limit=1000&offset=${linhas.length}`);
+    if (status !== 200) return;
+    let pagina;
+    try { pagina = JSON.parse(texto); } catch (e) { return; }
+    if (!Array.isArray(pagina)) return;
+    linhas.push(...pagina);
+    if (pagina.length < 1000) break;
+  }
+  if (rota.rt !== rt) return;
+  nuvemE = contagemMaisRecente(linhas);
+  if (naContagem && !campoEmFoco() && !document.querySelector(".camera") && assinaturaE() !== mostradaE) {
+    const rolagem = window.scrollY;
+    telaContagem(true);
+    window.scrollTo(0, rolagem);
+  }
+}
+
+// De qual produto da contagem é o código lido (câmera ou leitor de bipar).
+function resultadoDoBip(bruto) {
+  const achado = acharCaixas(volumes, rota.b || {}, bruto);
+  if (!achado.caixas.length) return { ok: false, mensagem: `Código ${normalizarCodigo(bruto)} não é de nenhum produto desta contagem.` };
+  const abas = {};
+  itensE.forEach((it) => { abas[it.indice] = estadoDoItem(it).aba; });
+  const item = itemDoBip(achado.caixas, abas);
+  const doItem = achado.caixas.filter((c) => c.item === item);
+  return { ok: true, item, volume: doItem.length === 1 && itensE[item].volumes > 1 ? doItem[0].volume : 0 };
+}
+
+// Leva ao cartão do produto e põe o cursor no campo do volume (ou no primeiro que falta).
+function irParaOItem(r) {
+  const it = itensE[r.item];
+  const aba = estadoDoItem(it).aba;
+  if (aba === "f") editandoE = it.chave;
+  abaE = aba === "f" ? "f" : "a";
+  telaContagem(true);
+  const cartao = [...app.querySelectorAll(".ct")].find((c) => c.dataset.chave === it.chave);
+  if (!cartao) return;
+  cartao.scrollIntoView({ block: "center", behavior: "smooth" });
+  const campos = [...cartao.querySelectorAll(".ct-campo")];
+  const alvo = r.volume ? campos[r.volume - 1] : campos.find((c) => !c.value) || campos[0];
+  if (alvo) alvo.focus();
+}
+
+// Leitor de bipar com o cursor num campo: os números do bipe entram no campo como se fossem digitados, então o
+// bipe é reconhecido pela rajada e tirado do campo.
+document.addEventListener("keydown", (evento) => {
+  const alvo = evento.target;
+  if (!ehContagem() || soAcompanha() || !alvo || !alvo.classList || !alvo.classList.contains("ct-campo")) return;
+  const { estado, lido } = juntarTecla(leitorFisico, evento.key, performance.now());
+  leitorFisico = estado;
+  if (!lido) return;
+  evento.preventDefault();
+  alvo.value = alvo.value.slice(0, Math.max(0, alvo.value.length - lido.length));
+  alvo.dispatchEvent(new Event("input"));
+  lerPeloLeitor(lido);
+}, true);
+
+async function abrirCameraContagem() {
+  if (soAcompanha()) return;
+  const quadro = el("div", "camera");
+  const video = el("video");
+  video.muted = true;
+  video.setAttribute("playsinline", "");
+  const painel = el("div", "painel");
+  const retorno = el("div", "retorno");
+  let fluxo = null, parada = false;
+  const dizer = (classe, mensagem) => { retorno.className = "retorno " + classe; retorno.textContent = mensagem; };
+  const desligar = () => { parada = true; if (fluxo) fluxo.getTracks().forEach((t) => t.stop()); };
+  const fechar = () => { desligar(); quadro.remove(); };
+  // Com a câmera aberta, o leitor de bipar vale igual a ela.
+  aoLerNoLeitor = (bruto) => {
+    if (!quadro.isConnected) return false;
+    const r = resultadoDoBip(bruto);
+    if (r.ok) { fechar(); bip("ok"); irParaOItem(r); } else { dizer("errado", r.mensagem); bipLimitado("erro"); }
+    return true;
+  };
+  painel.append(retorno, botao("btn", "Fechar a câmera", fechar));
+  quadro.append(video, painel);
+  document.body.append(quadro);
+  liberarSom();
+  dizer("", "Abrindo a câmera...");
+  try {
+    fluxo = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+    if (!quadro.isConnected) return desligar();
+    video.srcObject = fluxo;
+    await video.play();
+  } catch (e) {
+    return dizer("errado", "A câmera não abriu. Permita o uso da câmera ou abra o link no Chrome ou no Safari.");
+  }
+  dizer("", "Preparando o leitor...");
+  let leitor;
+  try {
+    leitor = await prepararLeitor();
+  } catch (e) {
+    desligar();
+    return dizer("errado", "O leitor não carregou: precisa de internet na primeira vez. Feche a câmera e digite a contagem.");
+  }
+  dizer("", "Procurando o código de barras…");
+  while (quadro.isConnected && !parada) {
+    try {
+      const achados = video.readyState >= 2 ? await leitor.detect(video) : [];
+      const lidos = achados.map((c) => resultadoDoBip(c.rawValue));
+      const certo = lidos.find((r) => r.ok);
+      if (certo) {
+        fechar();
+        bip("ok");
+        if (navigator.vibrate) navigator.vibrate(120);
+        return irParaOItem(certo);
+      }
+      if (lidos.length) { dizer("errado", lidos[0].mensagem); bipLimitado("erro"); }
+    } catch (e) {
+      dizer("errado", "O leitor falhou. Feche a câmera e digite a contagem.");
+    }
+    await new Promise((pronto) => setTimeout(pronto, 150));
+  }
+}
+// fim da contagem do estoque
 
 // Guarda a página no celular para ela abrir de novo sem internet.
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

@@ -86,6 +86,9 @@ main{padding:16px 16px 10px}
 .dias button{flex:none;cursor:pointer;text-align:left;border:1px solid var(--li);border-radius:14px;padding:8px 12px;font:400 .8rem/1.25 Inter,system-ui,sans-serif;color:var(--su);background:#0f1013}
 .dias button b{display:block;font:700 1rem var(--titulo);color:var(--tx);letter-spacing:.02em}
 .dias button.on{background:#1d1a06;border-color:var(--am);color:#e9d98a}.dias button.on b{color:var(--am)}
+.rota.dv{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.dvt{min-width:0}.dvt b{display:block;font-weight:700;font-size:.92rem;overflow-wrap:anywhere}.dvt small{color:var(--su);font-size:.78rem}
+.dvn{text-align:right;flex:none}.dvn b{display:block;font:700 1.7rem/1 var(--titulo)}.dvn b.neg{color:#FF6B5E}.dvn b.pos{color:var(--lj)}.dvn small{color:var(--su);font-size:.76rem}
 .selo.vm{background:var(--vm);color:#fff}.selo.vd{background:var(--vd);color:#062814}.selo.lj{background:var(--lj);color:#2a1100}
 .fim{position:relative;margin:18px 0 0;border-radius:18px;background:linear-gradient(180deg,#1a1704,#0a0a0a);border:1px solid #3a3208;height:150px;overflow:hidden}
 .fim img{position:absolute;right:-6px;bottom:-14px;width:178px}
@@ -258,6 +261,55 @@ function emOrdem(cartoes) {
 }
 // fim de emOrdem
 
+// Contagem do estoque: o nome do link é "<grupo> · parte N"; as partes do mesmo grupo e do mesmo dia viram uma contagem.
+function agruparContagens(linhas) {
+  const diaDe = (quando) => new Date(quando).toLocaleDateString("en-CA", { timeZone: "America/Fortaleza" });
+  const grupos = new Map();
+  linhas.forEach((l) => {
+    const achou = /^(.*?)\s*·\s*parte\s+(\d+)\s*$/i.exec(String(l.nome || ""));
+    const base = achou ? achou[1] : String(l.nome || "Contagem"), parte = achou ? Number(achou[2]) : 0;
+    const dia = diaDe(l.criado_em), chave = dia + "|" + base;
+    if (!grupos.has(chave)) grupos.set(chave, { chave, titulo: base, dia, criado: 0, partes: new Map(), linhas: [] });
+    const g = grupos.get(chave);
+    g.criado = Math.max(g.criado, Date.parse(l.criado_em) || 0);
+    g.linhas.push(l);
+    if (!g.partes.has(l.link_id)) g.partes.set(l.link_id, { link_id: l.link_id, parte, nome: l.nome, linhas: [] });
+    g.partes.get(l.link_id).linhas.push(l);
+  });
+  return [...grupos.values()].sort((a, b) => b.criado - a.criado)
+    .map((g) => ({ ...g, partes: [...g.partes.values()].sort((a, b) => a.parte - b.parte) }));
+}
+// fim de agruparContagens
+
+// Item contado = todos os volumes contados e sem recontagem pendente. Bateu = sem diferença e sem volume solto.
+const foiContado = (l) => l.contado !== null && l.contado !== undefined;
+const bateu = (l) => foiContado(l) && l.contado === l.saldo && !l.sobras;
+
+function numerosDaContagem(linhas) {
+  const contados = linhas.filter(foiContado), divergentes = contados.filter((l) => !bateu(l));
+  return { total: linhas.length, contados: contados.length, bateram: contados.length - divergentes.length,
+    divergencias: divergentes.length, diferenca: divergentes.reduce((t, l) => t + (l.contado - l.saldo), 0),
+    recontagens: linhas.filter((l) => l.recontar).length };
+}
+// fim de numerosDaContagem
+
+// Quem contou por último naquela parte, para o canto do cartão.
+function andamentoDaParte(parte) {
+  const feitas = parte.linhas.filter((l) => l.contado_em);
+  const ultima = feitas.reduce((m, l) => (!m || Date.parse(l.contado_em) > Date.parse(m.contado_em) ? l : m), null);
+  const n = numerosDaContagem(parte.linhas);
+  return { total: n.total, contados: n.contados, pessoa: ultima ? ultima.pessoa : "" };
+}
+// fim de andamentoDaParte
+
+// Maior diferença primeiro. Item em recontagem fica de fora: só entra no número de recontagens.
+function divergenciasDaContagem(linhas) {
+  return linhas.filter((l) => foiContado(l) && !l.recontar && !bateu(l))
+    .sort((a, b) => Math.abs(b.contado - b.saldo) - Math.abs(a.contado - a.saldo) || String(a.descricao).localeCompare(String(b.descricao)));
+}
+// fim de divergenciasDaContagem
+
+
 const FUSO = "America/Fortaleza";
 const horaDe = (quando) => new Date(quando).toLocaleTimeString("pt-BR", { timeZone: FUSO, hour: "2-digit", minute: "2-digit" });
 const diaDeHoje = () => new Date().toLocaleDateString("pt-BR", { timeZone: FUSO });
@@ -274,6 +326,7 @@ function el(tag, classe, texto) {
 
 let cfg = null, aba = "s", links = [], dia = "", lidoEm = 0, semConexao = false, desativado = false, rodando = false;
 let diaEscolhido = "";  // "" = automático (hoje ou a primeira data), "*" = todas
+let estoque = [], contagemEscolhida = "";
 const linhasDoLink = new Map();
 
 async function lerHash() {
@@ -336,6 +389,7 @@ async function atualizar() {
       ultima[l.link_id] = (linhasDoLink.get(l.link_id) || []).reduce((m, c) => Math.max(m, Date.parse(c.conferido_em) || 0), 0);
     });
     links = linksQueValem(todos, ultima);
+    estoque = await lerEstoque(estoque);
     lidoEm = Date.now();
     semConexao = false;
   } catch (e) {
@@ -343,6 +397,65 @@ async function atualizar() {
   } finally {
     rodando = false;
     desenhar();
+  }
+}
+
+const sinal = (n) => (n < 0 ? "−" : n > 0 ? "+" : "") + Math.abs(n);
+
+// Lê a nuvem do estoque sem derrubar o resto: sem o SQL aplicado a função não existe e a aba simplesmente não aparece.
+async function lerEstoque(anterior) {
+  try {
+    const todas = [];
+    for (;;) {
+      const pagina = await chamar("resultados_do_estoque", { p_chave: cfg.c }, `?limit=1000&offset=${todas.length}`);
+      todas.push(...pagina);
+      if (pagina.length < 1000) return todas;
+    }
+  } catch (e) {
+    return anterior;
+  }
+}
+
+function cartaoDaParte(parte) {
+  const a = andamentoDaParte(parte), pronta = a.total > 0 && a.contados >= a.total;
+  const caixa = el("div", "rota" + (pronta ? " ok" : "")), topo = el("div", "t"), bc = el("div", "bc");
+  const trilho = el("div", "tr"), preenchido = el("i", "c"), legenda = el("div", "leg"), item = el("span", "lc", "Contados ");
+  topo.append(el("b", "", parte.parte ? "Parte " + parte.parte : parte.nome), el("span", "", a.pessoa));
+  preenchido.style.width = porCento(a.contados, a.total) + "%";
+  trilho.append(preenchido, el("span", "pct", porCento(a.contados, a.total) + "% contado"));
+  item.append(el("b", "", `${a.contados}/${a.total}`));
+  legenda.append(item);
+  bc.append(trilho, legenda);
+  caixa.append(topo, bc);
+  return caixa;
+}
+
+function cartaoDaDivergencia(l) {
+  const dif = l.contado - l.saldo, caixa = el("div", "rota al dv"), texto = el("div", "dvt"), valor = el("div", "dvn");
+  const detalhe = l.sobras > 0
+    ? `${l.sobras === 1 ? "sobra" : "sobram"} ${plural(l.sobras, "volume solto", "volumes soltos")}`
+    : `cód. ${l.codigo} · armazém ${l.armazem} · ${l.pessoa} ${horaDe(l.contado_em)}`;
+  texto.append(el("b", "", l.descricao), el("small", "", detalhe));
+  valor.append(el("b", dif < 0 ? "neg" : "pos", sinal(dif)), el("small", "", `${l.saldo} → ${l.contado}`));
+  caixa.append(texto, valor);
+  return caixa;
+}
+
+function desenharEstoque(corpo, contagens) {
+  const escolhida = contagens.find((c) => c.chave === contagemEscolhida);
+  if (!escolhida) return;
+  const n = numerosDaContagem(escolhida.linhas), numeros = el("div", "kp");
+  numeros.append(anel("a", n.contados, n.total, "Contado", "#FFD400"),
+    anel("v", n.bateram, n.contados, "Bateram", "#2FD27A"),
+    numero("r", n.divergencias, `${n.divergencias === 1 ? "divergência" : "divergências"} · ${sinal(n.diferenca)} ${Math.abs(n.diferenca) === 1 ? "unidade" : "unidades"}`),
+    numero("l", n.recontagens, "em recontagem"));
+  const partes = el("div", "lista"), divergentes = divergenciasDaContagem(escolhida.linhas);
+  partes.append(...escolhida.partes.map(cartaoDaParte));
+  corpo.append(numeros, el("div", "sec", "PARTES"), partes);
+  if (divergentes.length) {
+    const lista = el("div", "lista");
+    lista.append(...divergentes.map(cartaoDaDivergencia));
+    corpo.append(el("div", "sec", "DIVERGÊNCIAS"), lista);
   }
 }
 
@@ -427,6 +540,9 @@ function diaDoFiltro(datas, hoje) {
 }
 
 function desenhar() {
+  const contagens = agruparContagens(estoque);
+  if (aba === "e" && !contagens.length) aba = "s";
+  if (!contagens.some((c) => c.chave === contagemEscolhida)) contagemEscolhida = contagens.length ? contagens[0].chave : "";
   const todasRotas = cartoes(false), todasCargas = cartoes(true);
   const hojeIso = isoDoDia(new Date()), amanhaIso = isoDoDia(new Date(Date.now() + 864e5));
   const daAba = aba === "r" ? todasCargas : todasRotas;
@@ -449,7 +565,7 @@ function desenhar() {
 
   const abas = document.getElementById("abas"), corpo = document.getElementById("corpo");
   abas.hidden = !cfg || desativado;
-  abas.replaceChildren(...[["s", "Separação e carregamento"], ["r", "Recebimento"]].map(([id, nome]) => {
+  abas.replaceChildren(...[["s", "Separação e carregamento"], ["r", "Recebimento"], ...(contagens.length ? [["e", "Estoque"]] : [])].map(([id, nome]) => {
     const botao = el("button", aba === id ? "on" : "", nome);
     botao.type = "button";
     botao.onclick = () => { aba = id; desenhar(); };
@@ -468,10 +584,21 @@ function desenhar() {
     return botao;
   }));
   corpo.replaceChildren();
+  if (aba === "e") {
+    dias.hidden = !cfg || desativado || !lidoEm;
+    dias.replaceChildren(...contagens.map((c) => {
+      const botao = el("button", c.chave === contagemEscolhida ? "on" : "");
+      botao.type = "button";
+      botao.append(el("b", "", c.titulo), `${c.dia.slice(8, 10)}/${c.dia.slice(5, 7)} · ${plural(c.partes.length, "parte", "partes")}`);
+      botao.onclick = () => { contagemEscolhida = c.chave; desenhar(); };
+      return botao;
+    }));
+  }
   if (!cfg) return void corpo.append(el("div", "aviso", "Link inválido"));
   if (desativado) return void corpo.append(el("div", "aviso", "Link desativado"));
   // Antes da primeira resposta não dá para dizer que não tem rota.
   if (!lidoEm) return;
+  if (aba === "e") return void desenharEstoque(corpo, contagens);
   const rec = aba === "r", lista = rec ? cargas : rotas;
   if (!lista.length) return void corpo.append(el("div", "aviso", rec ? "Nenhuma carga hoje" : "Nenhuma rota hoje"));
   const total = soma(lista, "total"), numeros = el("div", "kp");
