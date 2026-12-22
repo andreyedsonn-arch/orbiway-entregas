@@ -1067,7 +1067,7 @@ window.addEventListener("online", () => { enviarFila(); buscarAndamento(); });
 const ICONE_LUPA = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>';
 
 // Topo amarelo com o logo. Na entrada o texto da tela vem logo abaixo; nas outras telas ele fica dentro da faixa.
-// A lupa só aparece na lista de conferência.
+// A lupa e o som aparecem na lista de conferência e na contagem do estoque.
 function cabecalho(marca, titulo, sub, entrada) {
   topo.innerHTML = "";
   if (document.body) document.body.classList.toggle("so-acompanha", !entrada && soAcompanha());
@@ -1084,8 +1084,9 @@ function cabecalho(marca, titulo, sub, entrada) {
     if (sub) textos.append(el("div", "sub", sub));
   }
   faixa.append(logo, textos);
-  if (!entrada && sessao && !soAcompanha() && (naLista || telaRec === "conferencia")) faixa.append(botaoSom());
-  if (!entrada && sessao && (naLista || telaRec === "conferencia")) {
+  const temLista = naLista || telaRec === "conferencia" || (ehContagem() && naContagem);
+  if (!entrada && sessao && !soAcompanha() && temLista) faixa.append(botaoSom());
+  if (!entrada && sessao && temLista) {
     const lupa = botao("lupa", "", abrirBusca);
     lupa.innerHTML = ICONE_LUPA;
     lupa.setAttribute("aria-label", "Buscar na lista");
@@ -3274,7 +3275,7 @@ function abrirBusca() {
   icone.innerHTML = ICONE_LUPA;
   const campo = el("input", "busca-in");
   campo.type = "search";
-  campo.placeholder = "Produto, código, orçamento, parada ou loja";
+  campo.placeholder = ehContagem() ? "Produto ou código" : "Produto, código, orçamento, parada ou loja";
   campo.autocomplete = "off";
   campo.value = buscaTexto;
   const contagem = el("div", "rotulo");
@@ -3285,6 +3286,7 @@ function abrirBusca() {
     buscaAtualizar = null;
     confirmandoBusca = null;
     if (ehRecebimento()) atualizarRec();
+    else if (ehContagem()) telaContagem(true);
     else if (naLista) telaLista(true);
   }
 
@@ -3296,6 +3298,18 @@ function abrirBusca() {
     if (!q) return;
     // Código inteiro (lido na câmera ou colado): acha o produto pelo cadastro de códigos, igual à câmera da caixa.
     const peloCodigo = /^\d{8,}$/.test(q) ? new Set(acharCaixas(volumes, rota.b || {}, q).caixas.map((v) => v.codigo)) : null;
+    if (ehContagem()) {
+      const produtos = acharNaContagem(itensE, q, peloCodigo);
+      contagem.textContent = `${produtos.length} ${produtos.length === 1 ? "resultado" : "resultados"}`;
+      produtos.slice(0, 60).forEach((it) => lista.append(resultadoDaContagem(it, q, () => {
+        fundo.remove();
+        buscaAtualizar = null;
+        irParaOItem({ item: it.indice, volume: 0 }, false);
+      })));
+      if (produtos.length > 60) lista.append(el("div", "sub", `e mais ${produtos.length - 60}`));
+      if (!produtos.length) lista.append(el("div", "caixa vazia", peloCodigo ? `O código ${q} não é de nenhum produto desta lista.` : "Nada encontrado."));
+      return;
+    }
     const achados = itensDaBusca().filter((item) => (peloCodigo && peloCodigo.has(item.v.codigo))
       || bateu(item.v, q, !ehRecebimento()).length);
     const sobras = sobrasDaBusca(q, desenhar);
@@ -3909,18 +3923,20 @@ function resultadoDoBip(bruto) {
 }
 
 // Leva ao cartão do produto e põe o cursor no campo do volume (ou no primeiro que falta).
-function irParaOItem(r) {
+function irParaOItem(r, corrigir = true) {
   const it = itensE[r.item];
   const aba = estadoDoItem(it).aba;
-  if (aba === "f") editandoE = it.chave;
+  if (aba === "f" && corrigir) editandoE = it.chave;
   abaE = aba === "f" ? "f" : "a";
   telaContagem(true);
   const cartao = [...app.querySelectorAll(".ct")].find((c) => c.dataset.chave === it.chave);
   if (!cartao) return;
-  cartao.scrollIntoView({ block: "center", behavior: "smooth" });
+  // O topo é fixo e alto: sem a margem, o nome do produto fica escondido atrás dele.
+  cartao.style.scrollMarginTop = topo.offsetHeight + 8 + "px";
+  cartao.scrollIntoView({ block: "start", behavior: "smooth" });
   const campos = [...cartao.querySelectorAll(".ct-campo")];
   const alvo = r.volume ? campos[r.volume - 1] : campos.find((c) => !c.value) || campos[0];
-  if (alvo) alvo.focus();
+  if (alvo) alvo.focus({ preventScroll: true });
 }
 
 // Leitor de bipar com o cursor num campo: os números do bipe entram no campo como se fossem digitados, então o
@@ -3997,6 +4013,25 @@ async function abrirCameraContagem() {
     await new Promise((pronto) => setTimeout(pronto, 150));
   }
 }
+// Todas as palavras têm de aparecer no nome ou no código; código de barras inteiro acha pelo cadastro.
+function acharNaContagem(itens, q, peloBarras) {
+  const palavras = q.split(" ");
+  return itens.filter((it) => (peloBarras && peloBarras.has(it.codigo))
+    || palavras.every((p) => semAcento(`${it.descricao} ${it.codigo}`).includes(p)));
+}
+// fim de acharNaContagem
+
+function resultadoDaContagem(it, q, abrir) {
+  const s = estadoDoItem(it);
+  const classe = { a: "a", f: "f", r: "n" }[s.aba];
+  const cartao = el("div", `busca-res ${classe}`);
+  const linha = el("div", "busca-linha");
+  linha.append(el("span", `busca-selo ${classe}`, s.aba === "f" ? `✓ Contado · ${s.pessoa}` : s.aba === "r" ? "Recontar" : "A contar"),
+    botao("btn amarelo", "Abrir", abrir));
+  cartao.append(realcar(el("div", "nome"), it.descricao, q), el("div", "meta", `Arm. ${it.armazem} · cód. ${it.codigo}`), linha);
+  return cartao;
+}
+
 // fim da contagem do estoque
 
 // Guarda a página no celular para ela abrir de novo sem internet.
