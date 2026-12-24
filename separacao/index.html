@@ -419,6 +419,9 @@
     background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.12); }
   .selo, .origem, .rc-chip, .rc-orc, .busca-selo, .rc-destino, .rc-alvo .chips b { border-radius: 20px; }
   .selo:not(.amarelo):not(.varios) { background: rgba(255,255,255,.06); border-color: rgba(255,255,255,.12); }
+  /* Depois da regra acima e com o caminho da moldura amarela: senão o selo do avulso perde a cor. */
+  .selos .selo.reentrega, .conjunto.inteira > .selos .selo.reentrega { background: #1F6FEB; border-color: #1F6FEB; color: #fff; }
+  .selos .selo.assistencia, .conjunto.inteira > .selos .selo.assistencia { background: #7C3AED; border-color: #7C3AED; color: #fff; }
   .busca-campo { border-radius: 30px; background: var(--card); }
   .rc-camera { border-radius: 24px; }
   .rc-mira { border-radius: 18px; }
@@ -1148,7 +1151,10 @@ const zerarErrosDePin = () => guardar(chaveDaTrava(), null);
 
 // "ok", "errado", "travado" ou "offline" (nome fora da lista e sem internet).
 async function verificarPin(nome, pin, pelaNuvem) {
+  // A nuvem aceita qualquer conferente ativo: quem é de filial não entra aqui (nao), e na chegada só entra a lista (sl).
+  if ((rota.nao || []).some((n) => chaveDoNome(n) === chaveDoNome(nome))) return "errado";
   const achou = conferentesDoLink().find(([n]) => chaveDoNome(n) === chaveDoNome(nome));
+  if (rota.sl && !achou) return "errado";
   // PIN trocado depois do link: a lista do link está velha, vale o que a nuvem diz.
   if (achou && !(pelaNuvem && tempoReal())) return (await impressaoDoPin(rota.id, achou[0], pin, achou[1])) === achou[2] ? "ok" : "errado";
   const rt = tempoReal();
@@ -1276,7 +1282,7 @@ function escolherConferente(destino, aoEntrar, aoAcompanhar, escolhido) {
     });
     destino.append(grade);
     // Nome cadastrado depois do link: só com internet, o PIN é conferido na nuvem.
-    if (tempoReal()) destino.append(botao("trocar fora-da-lista", "meu nome não está na lista", () => { estado.livre = true; desenhar(); }));
+    if (tempoReal() && !rota.sl) destino.append(botao("trocar fora-da-lista", "meu nome não está na lista", () => { estado.livre = true; desenhar(); }));
     if (aoAcompanhar) {
       const so = botao("so-bt", "", aoAcompanhar);
       so.innerHTML = ICONE_OLHO;
@@ -1636,8 +1642,17 @@ function listaVazia() {
 
 const CORES_DA_ORIGEM = { "ESTOQUE": "estoque", "RESERVA": "reserva", "COLETAR NA LOJA": "coletar" };
 
+// Link dos avulsos: o pacote diz, por parada, se é reentrega ou assistência.
+function seloDoAvulso(av, parada) {
+  const tipo = av && av[parada];
+  return tipo === "R" ? ["REENTREGA", "reentrega"] : tipo === "A" ? ["ASSISTÊNCIA", "assistencia"] : null;
+}
+// fim de seloDoAvulso
+
 function selosDoCd(v) {
   const lista = [el("span", "selo" + (v.destaque & 1 ? " amarelo" : ""), "CD " + String(v.cd).padStart(2, "0"))];
+  const avulso = seloDoAvulso(rota.av, v.parada);
+  if (avulso) lista.unshift(el("span", "selo " + avulso[1], avulso[0]));
   const origem = (rota.o || {})[v.cd];
   if (origem) lista.push(el("span", "origem " + CORES_DA_ORIGEM[origem], origem));
   if (v.destaque & 2) lista.push(el("span", "selo amarelo", "Orç. " + v.orcamento));
