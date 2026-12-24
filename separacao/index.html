@@ -79,6 +79,7 @@
   .selo { border: 1px solid var(--linha); border-radius: 8px; padding: 3px 9px; color: var(--texto); font-weight: 700; }
   /* Mesmos destaques em amarelo da folha de separação: CD, orçamento ou a linha inteira. */
   .selo.amarelo { background: #FFE54C; border-color: #FFE54C; color: #111; }
+  .selo.a-mao { display: block; width: fit-content; margin-top: 8px; font-size: .72rem; letter-spacing: .06em; }
   /* De onde sai a caixa: cor própria para cada caso, sem repetir o verde de conferido nem o azul do volume. */
   .origem { border-radius: 8px; padding: 4px 11px; font-family: var(--titulo); font-weight: 700; font-size: 1rem;
     letter-spacing: .06em; border: 2px solid transparent; }
@@ -167,7 +168,7 @@
   .toast.laranja { background: var(--laranja-fundo); border-color: var(--laranja); color: #F7C7A0; }
   .toast.neutro { background: #1C1D23; border-color: var(--linha); color: var(--texto); }
   .toast.erro { background: #2A1210; border-color: #FF5C4D; color: #FF8A80; }
-  .toast.leitor { flex-direction: column; align-items: stretch; gap: 8px; }
+  .toast.leitor { flex-direction: column; align-items: stretch; gap: 8px; max-height: 60vh; overflow-y: auto; }
   .toast.leitor .btn { width: 100%; }
   .desfazer { background: none; border: 0; color: var(--amarelo); font-weight: 700; text-decoration: underline; cursor: pointer;
     white-space: nowrap; padding: 6px 0; }
@@ -517,7 +518,7 @@ function acharCaixas(volumes, codigos, bruto) {
     if (/^0\d{13}$/.test(c)) formas.push(c.slice(1));
     if (/^\d{12,13}$/.test(c)) formas.push("0" + c);
   });
-  let achado = null;
+  let achado = null, peloEan = false;
   for (const forma of new Set(formas)) {
     achado = procurar(forma);
     if (achado) break;
@@ -527,8 +528,8 @@ function acharCaixas(volumes, codigos, bruto) {
   // mas não diz o volume.
   if (!achado && treze) {
     for (const [produto, porVolume] of Object.entries(codigos)) {
-      const volumes = Object.keys(porVolume).filter((v) => porVolume[v].some((c) => c.length === 17 && c.startsWith(treze)));
-      if (volumes.length) { achado = [produto, volumes.length > 1 ? volumes.map(Number) : [Number(volumes[0])]]; break; }
+      const comEan = Object.keys(porVolume).filter((v) => porVolume[v].some((c) => c.length === 17 && c.startsWith(treze)));
+      if (comEan.length) { achado = [produto, comEan.map(Number)]; peloEan = true; break; }
     }
   }
   const partes = lido.match(/^(\d{13})(\d{2})(\d{2})$/) || inteiro.match(/^(\d{13})(\d{2})(\d{2})$/);
@@ -545,7 +546,12 @@ function acharCaixas(volumes, codigos, bruto) {
   if (!caixas.some((v) => v.volumes > 1)) return { tipo: "caixa", caixas };
   const [volume, ...outros] = achado[1];
   if (!volume || outros.length) return { tipo: "produto", caixas };
-  return { tipo: "caixa", caixas: caixas.filter((v) => v.volume === volume) };
+  const doVolume = caixas.filter((v) => v.volume === volume);
+  // O EAN sem volume só diz o volume quando todos os outros têm código próprio. A contagem segue usando "peloEan".
+  if (peloEan && caixas.some((x) => x.volume !== volume && !(codigos[achado[0]][x.volume] || []).length)) {
+    return { tipo: "produto", caixas, peloEan: doVolume };
+  }
+  return { tipo: "caixa", caixas: doVolume };
 }
 // fim de acharCaixas
 
@@ -1549,11 +1555,12 @@ function lugarDoEstado() {
   return lugar;
 }
 
-function registrar(v, situacao, confirmada, porCodigo) {
+function registrar(v, situacao, confirmada, porCodigo, aMao) {
   if (soAcompanha()) return;
   const marca = [situacao, Math.max(0, Math.round((agora() - sessao.i) * 10) / 10), confirmada ? 1 : 0];
   // O quinto campo só existe na leitura pelo código; sem ele, a marca foi feita na tela.
-  sessao.m[v.indice] = porCodigo ? [...marca, porCodigo === 2 ? 2 : 1] : marca;
+  // O sexto é o volume escolhido à mão, depois de um bip que só dizia o produto.
+  sessao.m[v.indice] = porCodigo ? [...marca, porCodigo === 2 ? 2 : 1, ...(aMao ? [1] : [])] : marca;
   salvar();
   enfileirar(v, situacao === "C" ? "ok" : sessao.pa === "C" ? "nao_carregado" : "nao_encontrado", marca[1]);
 }
@@ -1658,6 +1665,9 @@ function conjuntoDoProduto(v) {
   return bloco;
 }
 
+const seloAMao = () => el("span", "selo a-mao", "VOLUME ESCOLHIDO À MÃO");
+const rotuloDoVolume = (v) => `${repetidos.has(v.descricao) ? `Parada ${v.parada} · ` : ""}Vol ${v.volume}/${v.volumes}`;
+
 // solto: fora da moldura do produto (abas de feitos), então o cartão mostra o nome e o CD.
 function cartaoDoVolume(v, solto) {
   const dele = outros[v.indice];
@@ -1679,6 +1689,7 @@ function cartaoDoVolume(v, solto) {
     cartao.append(el("div", "situacao", marca[0] === "C"
       ? `✓ conferido · ${sessao.n} · ${quando}${marca[2] ? ` · parada ${v.parada} confirmada` : ""}${marca[3] === 2 ? " · pelo código digitado" : marca[3] ? " · pelo código de barras" : ""}`
       : `Marcado como ${faltaTexto()} · ${quando}`),
+      marca[4] ? seloAMao() : "",
       botao("trocar", "Desfazer", () => {
         delete sessao.m[v.indice];
         redesenhar(v, cartao);
@@ -1800,15 +1811,17 @@ async function abrirCamera(v, cartao, depoisDaBusca) {
   const painel = el("div", "painel");
   const retorno = el("div", "retorno");
   const escolha = el("div");
-  let fluxo = null, parada = false, pausada = false, ultimaCaixa = 0;
+  let fluxo = null, parada = false, pausada = false, ultimaCaixa = 0, escolhendo = false;
   const vistos = new Set();
   const dizer = (classe, mensagem) => { retorno.className = "retorno " + classe; retorno.textContent = mensagem; };
   const desligar = () => { if (fluxo) fluxo.getTracks().forEach((t) => t.stop()); };
   const fechar = () => { desligar(); quadro.remove(); };
-  const atualizarDepois = () => {
-    if (cartao) return redesenhar(v, cartao);
+  const atualizarDepois = (alvo) => {
+    const doAlvo = cartao && (alvo === v ? cartao : app.querySelector(`.volume[data-caixa="${alvo.indice}"]`));
+    if (doAlvo) return redesenhar(alvo, doAlvo);
     salvar();
     if (depoisDaBusca) depoisDaBusca();
+    else if (cartao) telaLista();
   };
   // Com a câmera aberta, o leitor de bipar confere esta caixa, igual à câmera.
   aoLerNoLeitor = (bruto) => {
@@ -1823,13 +1836,13 @@ async function abrirCamera(v, cartao, depoisDaBusca) {
   liberarSom();
   dizer("", "Abrindo a câmera...");
 
-  const marcarLida = (confirmada) => {
+  const marcarLida = (confirmada, alvo = v, aMao = false) => {
     parada = true;
-    registrar(v, "C", confirmada, true);
+    registrar(alvo, "C", confirmada, true, aMao);
     desligar();
-    atualizarDepois();
+    atualizarDepois(alvo);
     escolha.innerHTML = "";
-    dizer("certo", "✓ Caixa certa, conferida.");
+    dizer("certo", alvo === v ? "✓ Caixa certa, conferida." : `✓ ${rotuloDoVolume(alvo)} conferido.`);
     if (navigator.vibrate) navigator.vibrate(120);
     bip("ok");
     setTimeout(() => quadro.remove(), 900);
@@ -1844,6 +1857,7 @@ async function abrirCamera(v, cartao, depoisDaBusca) {
     parada = true;
     bip("atencao");
     dizer("atencao", `Este produto vai em mais de uma parada. Esta caixa é da parada ${v.parada}?`);
+    escolha.innerHTML = "";
     escolha.append(botao("btn verde", `Sim, parada ${v.parada}`, () => marcarLida(true)),
       botao("btn", "Não é", fechar));
   };
@@ -1868,7 +1882,7 @@ async function abrirCamera(v, cartao, depoisDaBusca) {
       parada = true;
       registrar(v, "C", confirmada, 2);
       desligar();
-      atualizarDepois();
+      atualizarDepois(v);
       resposta = { classe: "certo", texto: "✓ Caixa certa, conferida pelo código digitado." };
       efeito = "fundir";
       if (navigator.vibrate) navigator.vibrate(120);
@@ -1942,6 +1956,15 @@ async function abrirCamera(v, cartao, depoisDaBusca) {
     desenhar();
   }
 
+  const escolherVolume = (opcoes) => {
+    escolhendo = true;
+    bip("atencao");
+    dizer("atencao", "Esse é o código do produto: qual volume?");
+    escolha.innerHTML = "";
+    escolha.append(...opcoes.map((x) => botao(x.indice === v.indice ? "btn amarelo" : "btn", rotuloDoVolume(x),
+      () => marcarLida(repetidos.has(x.descricao), x, true))), botao("btn", "Nenhuma", fechar));
+  };
+
   const tratar = (r) => {
     if (r.tipo === "caixa") {
       ultimaCaixa = agora();
@@ -1953,8 +1976,12 @@ async function abrirCamera(v, cartao, depoisDaBusca) {
     }
     // Etiqueta com dois códigos: o do produto não apaga o aviso da caixa lida há pouco.
     if (agora() - ultimaCaixa < 3) return;
-    // EAN do produto de vários volumes: vale para o volume aberto na tela.
-    if (r.tipo === "produto" && r.caixas.some((x) => x.codigo === v.codigo)) return aceitar();
+    if (r.tipo === "produto" && r.caixas.some((x) => x.codigo === v.codigo)) {
+      if (escolhendo) return;
+      const pendentes = [v, ...abasAgora().a.filter((x) => x.indice !== v.indice)];
+      const { opcoes, erroDoVolume } = candidatosDoBipDeProduto(r, pendentes, (rota.b || {})[v.codigo] || {});
+      return erroDoVolume ? erroDaLeitura(erroDoVolume) : escolherVolume(opcoes);
+    }
     if (r.tipo === "produto") return erroDaLeitura(`Não é este produto. Você leu: ${r.caixas[0] ? r.caixas[0].descricao : "outro produto"}.`);
     guardarLeitura(v, normalizarCodigo(r.bruto), r.formato, vistos);
     return erroDaLeitura("Esse código não é de nenhuma caixa desta rota. Etiqueta de série ou de transporte não serve: procure o código do produto (13 ou 17 números) e leia; ou feche e use Conferir.");
@@ -2009,11 +2036,29 @@ function juntarTecla(estado, tecla, ms) {
 }
 // fim de juntarTecla
 
+// Bip que só diz o produto nunca confere sozinho: só se escolhe à mão o volume que não tem código próprio.
+function candidatosDoBipDeProduto(achado, pendentes, codigosDoProduto) {
+  const doProduto = pendentes.filter((v) => achado.caixas.some((x) => x.codigo === v.codigo));
+  const temProprio = (volume) => {
+    const deOutros = Object.entries(codigosDoProduto).filter(([k]) => k !== String(volume)).flatMap(([, c]) => c);
+    return (codigosDoProduto[volume] || []).some((c) => !deOutros.includes(c));
+  };
+  const vistas = new Set();
+  const opcoes = doProduto.filter((v) => {
+    const chave = `${v.parada}|${v.volume}`;
+    return !temProprio(v.volume) && !vistas.has(chave) && vistas.add(chave);
+  });
+  const erroDoVolume = doProduto.length && !opcoes.length
+    ? `Esse é o código do produto. Bipe o código do volume ${doProduto[0].volume} de ${doProduto[0].volumes}.` : null;
+  return { opcoes, erroDoVolume };
+}
+// fim de candidatosDoBipDeProduto
+
 // As caixas que um código bipado pode conferir agora: só as que ainda estão para separar/carregar, nesta parte.
 function caixasDoBip(achado, pendentes) {
   const servem = achado.tipo === "caixa"
     ? pendentes.filter((v) => achado.caixas.some((x) => x.codigo === v.codigo && (v.volumes <= 1 || x.volume === v.volume)))
-    : achado.tipo === "produto" ? pendentes.filter((v) => achado.caixas.some((x) => x.codigo === v.codigo)) : [];
+    : [];
   // Duas unidades na mesma parada são a mesma escolha: vai a primeira que falta.
   const vistas = new Set();
   return servem.filter((v) => {
@@ -2036,9 +2081,9 @@ function avisarLeitor(classe, texto, opcoes) {
   if (!opcoes) setTimeout(() => { if (avisoDoLeitor === aviso) { aviso.remove(); avisoDoLeitor = null; } }, 3500);
 }
 
-function conferirPeloLeitor(v, confirmada) {
+function conferirPeloLeitor(v, confirmada, aMao) {
   if (avisoDoLeitor) { avisoDoLeitor.remove(); avisoDoLeitor = null; }
-  registrar(v, "C", confirmada, 1);
+  registrar(v, "C", confirmada, 1, aMao);
   if (navigator.vibrate) navigator.vibrate(120);
   bip("ok");
   const cartao = app.querySelector(`.volume[data-caixa="${v.indice}"]`);
@@ -2070,6 +2115,21 @@ function lerPeloLeitor(bruto) {
   if (!naLista) return;
   liberarSom();
   const achado = acharCaixas(volumes, rota.b || {}, bruto);
+  const nenhuma = () => botao("btn", "Nenhuma", () => { avisoDoLeitor.remove(); avisoDoLeitor = null; });
+  if (achado.tipo === "produto") {
+    const doProduto = (rota.b || {})[achado.caixas[0].codigo] || {};
+    const { opcoes: volumesDoBip, erroDoVolume } = candidatosDoBipDeProduto(achado, abasAgora().a, doProduto);
+    if (erroDoVolume) {
+      bipLimitado("erro");
+      return avisarLeitor("laranja", erroDoVolume);
+    }
+    if (volumesDoBip.length) {
+      bip("atencao");
+      return avisarLeitor("laranja", `${volumesDoBip[0].descricao}: qual volume?`, [
+        ...volumesDoBip.map((v) => botao("btn amarelo", rotuloDoVolume(v),
+          () => conferirPeloLeitor(v, repetidos.has(v.descricao), true))), nenhuma()]);
+    }
+  }
   const opcoes = caixasDoBip(achado, abasAgora().a);
   if (!opcoes.length) {
     bipLimitado("erro");
@@ -2078,13 +2138,13 @@ function lerPeloLeitor(bruto) {
     }
     return avisarLeitor("erro", `Código ${normalizarCodigo(bruto)} não é de nenhuma caixa desta rota.`);
   }
-  // Mesmo produto em mais de uma parada, ou EAN do produto sem dizer o volume: quem bipou escolhe.
+  // Mesmo produto em mais de uma parada: quem bipou escolhe.
   if (opcoes.length === 1 && !repetidos.has(opcoes[0].descricao)) return conferirPeloLeitor(opcoes[0], false);
   bip("atencao");
   avisarLeitor("laranja", `${opcoes[0].descricao}: qual caixa?`, [
     ...opcoes.slice(0, 6).map((v) => botao("btn amarelo", `Parada ${v.parada}${v.volumes > 1 ? ` · vol ${v.volume}/${v.volumes}` : ""}`,
       () => conferirPeloLeitor(v, true))),
-    botao("btn", "Nenhuma", () => { avisoDoLeitor.remove(); avisoDoLeitor = null; })]);
+    nenhuma()]);
 }
 
 document.addEventListener("keydown", (evento) => {
@@ -2233,6 +2293,7 @@ function idsDoEcom(itens) {
 }
 const vistosRec = new Map();
 let ultimaCaixaRec = 0;
+let volumeLidoRec = { codigo: "", quando: 0 };
 
 const ehRecebimento = () => Boolean(rota) && rota.m === "R";
 // Chegou: conferido ou avariado, por mim ou por outra pessoa. "Não veio" (N) não conta, e quem achou ganha de quem
@@ -2490,16 +2551,54 @@ function tratarLeitura(bruto, formato, codigo) {
     return naoEDestaCarga(codigo, formato, bruto);
   }
   ultimaCaixaRec = agora();
+  if (r.tipo === "produto") return bipDeProdutoRec(r, codigo, formato);
+  volumeLidoRec = { codigo: r.caixas[0].codigo, quando: agora() };
   const proximo = proximoDoProduto(r.caixas);
   if (!proximo) return jaChegouTudo(r.caixas, codigo, formato);
   conferirRec(proximo, 1);
   mostrarConferido(proximo, false, codigo);
 }
 
-function conferirRec(v, como, avaria) {
+// O documento continua automático (a próxima caixa na ordem); quem bipou diz só o volume.
+function bipDeProdutoRec(r, codigo, formato) {
+  const produto = r.caixas[0].codigo;
+  // Etiqueta com os dois códigos: o do produto não apaga o volume que a câmera acabou de conferir.
+  if (formato !== "leitor" && volumeLidoRec.codigo === produto && agora() - volumeLidoRec.quando < 3) return;
+  const pendentes = r.caixas.filter((v) => !chegou(v.indice))
+    .sort((a, b) => naoVeio(a.indice) - naoVeio(b.indice) || ordemDeLeitura(a, b));
+  if (!pendentes.length) return jaChegouTudo(r.caixas, codigo, formato);
+  const { opcoes, erroDoVolume } = candidatosDoBipDeProduto(r, pendentes, (rota.b || {})[produto] || {});
+  const cartao = el("div", "rc-cartao atencao");
+  if (erroDoVolume) {
+    bip("erro");
+    cartao.append(el("div", "tit", "! Falta o volume"), el("div", "nome", bonito(pendentes[0].descricao)),
+      el("div", "", erroDoVolume));
+    return pintarCartao(cartao);
+  }
+  bip("atencao");
+  cartao.append(el("div", "tit", "? Qual volume"), el("div", "nome", bonito(pendentes[0].descricao)),
+    el("div", "", "Esse é o código do produto. Toque no volume que está na mão."));
+  const vistos = new Set();
+  const acoes = el("div", "acoes-rc");
+  opcoes.filter((v) => !vistos.has(v.volume) && vistos.add(v.volume)).forEach((v) => {
+    acoes.append(botao("btn amarelo", `Vol ${v.volume}/${v.volumes}`, () => {
+      // Outra pessoa conferiu essa caixa com a escolha aberta: redesenha com o que ainda falta.
+      if (chegou(v.indice)) return bipDeProdutoRec(r, codigo, "leitor");
+      conferirRec(v, 1, false, true);
+      mostrarConferido(v, false, codigo);
+    }));
+  });
+  acoes.append(botao("btn", "Nenhuma", () => { const lugar = document.getElementById("rc-cartao"); if (lugar) lugar.innerHTML = ""; }));
+  cartao.append(acoes);
+  pintarCartao(cartao);
+}
+
+function conferirRec(v, como, avaria, aMao) {
   if (soAcompanha()) return;
   const segundos = segundosAgora();
-  sessao.m[v.indice] = [avaria ? "A" : "C", segundos, 0, como];
+  // Marcar avaria depois não apaga o "volume escolhido à mão".
+  const escolhido = aMao || (avaria && (sessao.m[v.indice] || [])[4]);
+  sessao.m[v.indice] = [avaria ? "A" : "C", segundos, 0, como, ...(escolhido ? [1] : [])];
   salvar();
   empurrarRec(ids[v.indice], avaria ? "avariado" : "ok", segundos, como);
   if (navigator.vibrate) navigator.vibrate(120);
@@ -2893,6 +2992,7 @@ function mostrarConferido(v, daLista, lido) {
     contadorDoProduto(doMesmoProduto(v), aMaisDoGrupo(v)));
   const lugar = [lugarDoVolume(v), v.orcamento ? `orçamento ${v.orcamento}` : ""].filter(Boolean).join(" · ");
   cartao.append(el("div", "", lugar), el("span", "rc-destino " + CLASSE_DO_DESTINO[v.cd], DESTINOS[v.cd]));
+  if (marca && marca[4]) cartao.append(seloAMao());
   const acoes = el("div", "acoes-rc");
   if (!avaria) acoes.append(botao("btn nao", "Avariado", () => { conferirRec(v, marca ? marca[3] : 3, true); mostrarConferido(v); }));
   acoes.append(botao("btn", "Desfazer", () => { desfazerRec(v); pintarCartao(el("div", "rc-cartao atencao", "Volume desfeito: voltou para a lista.")); }));
@@ -3102,6 +3202,7 @@ function listaDeMarcados(lugar, lista, aba) {
       ? `${avaria ? "✓ chegou com avaria" : "✓ conferido"} · ${q.quem} · ${hora(q.quando)}${q.como ? " · " + q.como : ""}`
       : `Não veio · ${q.quem} · ${hora(q.quando)}`;
     cartao.append(el("div", "situacao", texto));
+    if (q.minha && (sessao.m[v.indice] || [])[4]) cartao.append(seloAMao());
     const acoes = el("div", "acoes-rc");
     if (aba === "n") acoes.append(botao("btn verde", "Chegou · conferir", () => { conferirRec(v, 3); mostrarConferido(v, true); }));
     if (q.minha) acoes.append(botao("btn", "Desfazer", () => desfazerRec(v)));
@@ -3914,11 +4015,12 @@ async function buscarAndamentoE() {
 // De qual produto da contagem é o código lido (câmera ou leitor de bipar).
 function resultadoDoBip(bruto) {
   const achado = acharCaixas(volumes, rota.b || {}, bruto);
-  if (!achado.caixas.length) return { ok: false, mensagem: `Código ${normalizarCodigo(bruto)} não é de nenhum produto desta contagem.` };
+  const caixas = achado.peloEan || achado.caixas;
+  if (!caixas.length) return { ok: false, mensagem: `Código ${normalizarCodigo(bruto)} não é de nenhum produto desta contagem.` };
   const abas = {};
   itensE.forEach((it) => { abas[it.indice] = estadoDoItem(it).aba; });
-  const item = itemDoBip(achado.caixas, abas);
-  const doItem = achado.caixas.filter((c) => c.item === item);
+  const item = itemDoBip(caixas, abas);
+  const doItem = caixas.filter((c) => c.item === item);
   return { ok: true, item, volume: doItem.length === 1 && itensE[item].volumes > 1 ? doItem[0].volume : 0 };
 }
 
