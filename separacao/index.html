@@ -921,6 +921,11 @@ function empilhar(item) {
   fila.push(item);
 }
 
+// sessao.m: [situação, segundos, confirmada, pelo código (1 lido, 2 digitado), volume escolhido à mão].
+// Vai para a nuvem como 0 no toque, 1 pelo código, 2 pelo código com o volume escolhido à mão.
+const comoFoiMarcada = (marca) => (marca && marca[4] ? 2 : marca && marca[3] ? 1 : 0);
+// fim de comoFoiMarcada
+
 function enfileirar(v, situacao, segundos) {
   const rt = tempoReal();
   if (!rt || soAcompanha()) return;
@@ -928,7 +933,8 @@ function enfileirar(v, situacao, segundos) {
   const quando = new Date(Math.round((sessao.i + segundos) * 1000)).toISOString();
   empilhar({ u: rt.u, k: rt.k, c: { p_link: rt.l, p_volume: ids[v.indice], p_papel: PAPEL_NA_NUVEM[sessao.pa],
     p_parte: PARTE_NA_NUVEM[sessao.pt || ""], p_pessoa: sessao.n, p_aparelho: aparelho(), p_situacao: situacao,
-    p_tentativas: 0, p_conferido_em: quando, p_doca: sessao.pa === "S" && sessao.dk ? sessao.dk : null } });
+    p_tentativas: 0, p_conferido_em: quando, p_doca: sessao.pa === "S" && sessao.dk ? sessao.dk : null,
+    ...(situacao === "desfeito" ? {} : { p_como: comoFoiMarcada(sessao.m[v.indice]) }) } });
   guardar("orbiway:fila", fila);
   pintarEstado();
   enviarFila();
