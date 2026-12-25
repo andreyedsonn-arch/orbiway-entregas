@@ -1649,8 +1649,13 @@ function seloDoAvulso(av, parada) {
 }
 // fim de seloDoAvulso
 
+// No envio para a loja o lugar do CD diz o grupo da caixa.
+const GRUPOS_DO_ENVIO = { VP: "VEM PEGAR", ES: "ESTOQUE" };
+const rotuloDoCd = (cd) => GRUPOS_DO_ENVIO[cd] || "CD " + String(cd).padStart(2, "0");
+// fim de rotuloDoCd
+
 function selosDoCd(v) {
-  const lista = [el("span", "selo" + (v.destaque & 1 ? " amarelo" : ""), "CD " + String(v.cd).padStart(2, "0"))];
+  const lista = [el("span", "selo" + (v.destaque & 1 ? " amarelo" : ""), rotuloDoCd(v.cd))];
   const avulso = seloDoAvulso(rota.av, v.parada);
   if (avulso) lista.unshift(el("span", "selo " + avulso[1], avulso[0]));
   const origem = (rota.o || {})[v.cd];
@@ -1662,7 +1667,7 @@ function selosDoCd(v) {
 // Na busca vai o mesmo CD e origem do cartão da rota, sem repetir o orçamento que já está na linha de cima.
 function origemDaBusca(v) {
   const linha = el("div", "busca-linha busca-origem");
-  linha.append(el("span", "selo", "CD " + String(v.cd).padStart(2, "0")));
+  linha.append(el("span", "selo", rotuloDoCd(v.cd)));
   const origem = (rota.o || {})[v.cd];
   if (origem) linha.append(el("span", "origem " + CORES_DA_ORIGEM[origem], origem));
   return linha;
@@ -1771,7 +1776,8 @@ function telaLista(chamada) {
   }
   let grupo = "", produto = "", conjunto = null;
   lista.forEach((v) => {
-    const titulo = `Parada ${v.parada} · Orç. ${v.orcamento} · ${v.loja}`;
+    // Estoque do envio para a loja não tem orçamento.
+    const titulo = [`Parada ${v.parada}`, v.orcamento ? `Orç. ${v.orcamento}` : "", v.loja].filter(Boolean).join(" · ");
     if (titulo !== grupo) app.append(el("div", "grupo", (grupo = titulo)));
     // Nas abas de feitos a ordem é a do relógio: cada caixa vai solta, com o próprio nome.
     if (abaAberta !== "a") return app.append(cartaoDoVolume(v, true));
@@ -1935,7 +1941,7 @@ async function abrirCamera(v, cartao, depoisDaBusca) {
       const alvo = el("div", "rc-alvo");
       const chips = el("div", "chips");
       chips.append(el("b", "", `Parada ${v.parada}`), v.volumes > 1 ? el("b", "vol", `Vol ${v.volume}/${v.volumes}`) : "",
-        el("span", "", `orç. ${v.orcamento}`));
+        v.orcamento ? el("span", "", `orç. ${v.orcamento}`) : "");
       alvo.append(el("div", "nome", v.descricao), chips);
       const casas = casasDeVidro(digitos);
       rolagem.append(alvo, el("div", "rotulo", "4 últimos números"), casas);
@@ -2197,7 +2203,7 @@ async function montarMensagem(r) {
   const bytes = new TextEncoder().encode(JSON.stringify(pacote));
   const codigo = "ORS1." + bytesParaB64url(await passarPorStream(bytes, new CompressionStream("deflate")));
   const verbo = sessao.pa === "C" ? "carregados" : "separados";
-  return [`Orbiway: ${PAPEIS[sessao.pa].toLowerCase()}${sessao.pt ? ` (${PARTES[sessao.pt]})` : ""} ${rota.z ? "da " + nomeDaRota() : "da rota " + rota.r} (${dataCurta(rota.d)})`,
+  return [`Orbiway: ${PAPEIS[sessao.pa].toLowerCase()}${sessao.pt ? ` (${PARTES[sessao.pt]})` : ""} ${rota.ev ? "do " + nomeDaRota() : rota.z ? "da " + nomeDaRota() : "da rota " + rota.r} (${dataCurta(rota.d)})`,
           sessao.n, `${r.feitos} de ${quantos(r.lista.length, "volume", "volumes")} ${verbo}`, "", codigo].join("\n");
 }
 
@@ -2273,6 +2279,10 @@ function telaDeColagem(mensagem) {
 // (EN entrega, VP vem pegar, ES estoque) e o "destaque" são os 4 últimos números do código de barras.
 // ---------------------------------------------------------------------------
 const DESTINOS = { EN: "ENTREGA", VP: "VEM PEGAR · SEPARAR PARA A LOJA", ES: "ESTOQUE" };
+// Quem recebe o envio já é a loja: não há o que separar para ela.
+const destinoDoVolume = (rota, cd) => (rota && rota.ev && cd === "VP" ? "VEM PEGAR" : DESTINOS[cd]);
+// fim de destinoDoVolume
+const nomeDaCarga = (rota) => `${rota.ev ? "Envio " + rota.ev : "Carga " + rota.r} · ${dataCurta(rota.d)}`;
 const CLASSE_DO_DESTINO = { EN: "entrega", VP: "vempegar", ES: "estoque" };
 const ORDEM_DO_DESTINO = { EN: 0, VP: 1, ES: 2 };
 // Na nuvem a coluna "parte" leva como foi conferido: câmera, digitado ou manual.
@@ -2477,7 +2487,7 @@ function pararCamera() {
 function telaConfRec() {
   naLista = false;
   telaRec = "conferencia";
-  cabecalho(`Recebimento · ${soAcompanha() ? "só acompanhando" : sessao.n}`, "Descarga em andamento", `Carga ${rota.r} · ${dataCurta(rota.d)}`);
+  cabecalho(`Recebimento · ${soAcompanha() ? "só acompanhando" : sessao.n}`, "Descarga em andamento", nomeDaCarga(rota));
   if (soAcompanha()) topo.append(faixaDeAcompanhar());
   topo.append(botao("trocar", soAcompanha() ? "Sair" : "Trocar de nome", () => { if (exigePin()) sairDaSessao(); telaNomeRec(); }), lugarDoEstado());
   pintarEstado();
@@ -3006,7 +3016,7 @@ function mostrarConferido(v, daLista, lido) {
   cartao.append(el("div", "tit", avaria ? "✓ Volume com avaria" : "✓ Volume conferido"), el("div", "nome", nomeDoVolume(v)),
     contadorDoProduto(doMesmoProduto(v), aMaisDoGrupo(v)));
   const lugar = [lugarDoVolume(v), v.orcamento ? `orçamento ${v.orcamento}` : ""].filter(Boolean).join(" · ");
-  cartao.append(el("div", "", lugar), el("span", "rc-destino " + CLASSE_DO_DESTINO[v.cd], DESTINOS[v.cd]));
+  cartao.append(el("div", "", lugar), el("span", "rc-destino " + CLASSE_DO_DESTINO[v.cd], destinoDoVolume(rota, v.cd)));
   if (marca && marca[4]) cartao.append(seloAMao());
   const acoes = el("div", "acoes-rc");
   if (!avaria) acoes.append(botao("btn nao", "Avariado", () => { conferirRec(v, marca ? marca[3] : 3, true); mostrarConferido(v); }));
@@ -3569,7 +3579,7 @@ async function mensagemRec(r) {
                    x: r.sobras.length || r.aMais.length ? [...r.sobras, ...r.aMais.map((q) => [q[0], q[4] ? `amais:${q[4]}` : "amais", q[2]])] : undefined };
   const bytes = new TextEncoder().encode(JSON.stringify(pacote));
   const codigo = "ORR1." + bytesParaB64url(await passarPorStream(bytes, new CompressionStream("deflate")));
-  return [`Orbiway: recebimento da carga ${rota.r} (${dataCurta(rota.d)})`, sessao.n,
+  return [`Orbiway: recebimento ${rota.ev ? "do envio " + rota.ev : "da carga " + rota.r} (${dataCurta(rota.d)})`, sessao.n,
           `${r.marcas.filter((m) => m[0] < volumes.length).length} de ${quantos(volumes.length, "volume", "volumes")} conferidos`, "", codigo].join("\n");
 }
 
@@ -3595,7 +3605,7 @@ async function telaResumoRec() {
   pararCamera();
   const r = resumoDaDescarga();
   const terminou = sessao.f !== undefined;
-  cabecalho(`Recebimento · ${sessao.n}`, terminou ? "Descarga terminada" : "Terminar descarga", `Carga ${rota.r} · ${dataCurta(rota.d)}`);
+  cabecalho(`Recebimento · ${sessao.n}`, terminou ? "Descarga terminada" : "Terminar descarga", nomeDaCarga(rota));
   topo.append(lugarDoEstado());
   pintarEstado();
   app.innerHTML = "";

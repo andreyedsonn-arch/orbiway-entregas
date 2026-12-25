@@ -367,6 +367,10 @@ async function andamento(id) {
   }
 }
 
+// 701 a 799 são os envios para as lojas (envios.py): acompanhados na tela própria, não somam como rota nem como carga.
+const semEnvios = (lista) => lista.filter((l) => !(l.rota >= 701 && l.rota <= 799));
+// fim de semEnvios
+
 async function atualizar() {
   if (!cfg || rodando || document.visibilityState !== "visible") return;
   rodando = true;
@@ -377,7 +381,7 @@ async function atualizar() {
       linhasDoLink.clear();
       desativado = false;
     }
-    const todos = await chamar("resultados_do_dia", { p_chave: cfg.c });
+    const todos = semEnvios(await chamar("resultados_do_dia", { p_chave: cfg.c }));
     // No mesmo dia as rotas não somem sozinhas: lista que esvazia é chave trocada.
     desativado = !todos.length && (desativado || links.length > 0);
     // Escolher entre os rascunhos precisa saber onde já tem conferência: lê o andamento de todos antes.
