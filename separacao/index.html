@@ -324,6 +324,8 @@
     font-weight: 700; }
   .busca-x { background: none; border: 0; color: var(--suave); font-size: 1.1rem; cursor: pointer; padding: 4px; }
   .busca-rolagem { flex: 1; overflow-y: auto; padding: 4px 14px 24px; }
+  .achado .btn, .achado .retorno { margin-top: 12px; }
+  .btn.achei { margin-bottom: 12px; }
   .busca-res { background: var(--card); border: 1px solid var(--linha); border-left: 4px solid var(--amarelo);
     border-radius: 14px; padding: 10px 14px; margin-bottom: 10px; }
   .busca-res.f { border-left-color: var(--verde); }
@@ -3896,8 +3898,9 @@ function telaContagem(daNuvem) {
   topoDaContagem(abas);
   app.innerHTML = "";
   if (!soAcompanha() && temCodigos() && navigator.mediaDevices && abaE !== "f") {
-    app.append(botao("btn amarelo ler", "Ler código de barras", abrirCameraContagem));
+    app.append(botao("btn amarelo ler", "Ler código de barras", () => abrirCameraContagem()));
   }
+  if (!soAcompanha() && tempoReal()) app.append(botao("btn ler achei so-esconde", "Achei um que não está na lista", () => abrirAchado()));
   const vazias = { a: "✓ Tudo contado.", f: "Nada contado ainda. O que você confirmar aparece aqui, o último no topo.",
     r: "Nenhuma recontagem pedida." };
   const lista = abas[abaE];
@@ -3907,6 +3910,7 @@ function telaContagem(daNuvem) {
     if (abaE === "a" && abas.r.length && posicao === abas.r.length) app.append(el("div", "grupo", "A contar"));
     app.append(cartaoDaContagem(it, s));
   });
+  app.append(meusAchados());
   rodape.className = "rodape oculto";
   rodape.innerHTML = "";
   if (!daNuvem) window.scrollTo(0, 0);
@@ -4055,6 +4059,184 @@ function resultadoDoBip(bruto) {
   return { ok: true, item, volume: doItem.length === 1 && itensE[item].volumes > 1 ? doItem[0].volume : 0 };
 }
 
+// Código do achado como sobe para a nuvem; "" quando não serve. Exigir um número é o que impede um nome digitado
+// no lugar do código de sair do celular.
+function codigoDoAchado(bruto, lido) {
+  const codigo = lido ? normalizarCodigo(bruto) : String(bruto).trim();
+  if (!/^(?=.*\d)[A-Za-z0-9.-]{1,20}$/.test(codigo)) return "";
+  return !lido && /^\d{1,5}$/.test(codigo) ? codigo.padStart(6, "0") : codigo;
+}
+
+// O item da lista (código ou barra, no mesmo armazém) que o "achado" repete, ou null.
+function itemDoAchado(itens, volumes, codigos, codigo, armazem) {
+  const direto = itens.find((it) => it.codigo === codigo && it.armazem === armazem);
+  if (direto) return { item: direto.indice, volume: 0 };
+  const achado = acharCaixas(volumes, codigos, codigo);
+  const caixa = (achado.peloEan || achado.caixas).find((c) => itens[c.item].armazem === armazem);
+  return caixa ? { item: caixa.item, volume: itens[caixa.item].volumes > 1 ? caixa.volume : 0 } : null;
+}
+// fim de itemDoAchado
+
+// Um achado por código, armazém e volume: o último informado vale, e zero cancela.
+function registrarAchado(achado) {
+  const rt = tempoReal();
+  if (!rt || soAcompanha()) return;
+  const instante = Math.round(agora() * 1000);
+  sessao.a = (sessao.a || []).filter((a) => !(a.c === achado.c && a.a === achado.a && a.v === achado.v));
+  if (achado.q > 0) sessao.a.push(achado);
+  salvar();
+  empilhar({ u: rt.u, k: rt.k, f: "registrar_contagem", avisa: true,
+    c: { p_link: rt.l, p_codigo: achado.c, p_armazem: achado.a, p_volume: achado.v, p_quantidade: achado.q,
+      p_pessoa: sessao.n, p_aparelho: aparelho(), p_contado_em: new Date(instante).toISOString() } });
+  guardar("orbiway:fila", fila);
+  pintarEstado();
+  enviarFila();
+}
+
+// A tela fica por cima da lista: a busca da nuvem redesenha a contagem sem apagar o que está sendo digitado.
+function abrirAchado(corrigindo) {
+  if (soAcompanha() || document.querySelector(".achado")) return;
+  const armazens = [...new Set(itensE.map((it) => it.armazem))];
+  const dados = corrigindo ? { ...corrigindo } : { c: "", a: armazens.length === 1 ? armazens[0] : "", v: 1, q: "", l: 0 };
+  const fundo = el("div", "busca achado");
+  const cabeca = el("header");
+  const rolagem = el("div", "busca-rolagem");
+  const retorno = el("div");
+  let volumeDigitado = String(dados.v), quantidade = String(dados.q);
+
+  const fechar = () => { fundo.remove(); aoLerNoLeitor = null; telaContagem(true); };
+  const avisar = (mensagem, itemNaLista) => {
+    retorno.innerHTML = "";
+    if (!mensagem) return;
+    retorno.append(el("div", "retorno " + (itemNaLista ? "atencao" : "errado"), mensagem));
+    if (itemNaLista) retorno.append(botao("btn amarelo", "Ir até ele", () => { fechar(); irParaOItem(itemNaLista, false); }));
+  };
+  const jaNaLista = () => {
+    const r = dados.a ? itemDoAchado(itensE, volumes, rota.b || {}, dados.c, dados.a) : null;
+    if (r) avisar("Esse está na lista. Conte por ela.", r);
+    return Boolean(r);
+  };
+  const usarLido = (bruto) => {
+    const codigo = codigoDoAchado(bruto, true);
+    if (!codigo) { bipLimitado("erro"); avisar("Não deu para usar este código. Leia o código do produto."); return; }
+    bip("ok");
+    dados.c = codigo;
+    dados.l = 1;
+    volumeDigitado = "1";
+    desenhar();
+    jaNaLista();
+  };
+  const ouvirLeitor = () => { aoLerNoLeitor = (bruto) => { if (!fundo.isConnected) return false; usarLido(bruto); return true; }; };
+
+  // O leitor de bipar digita no campo que estiver com o cursor: a rajada sai do campo e vira o código lido.
+  const semRajada = (campo) => campo.addEventListener("keydown", (evento) => {
+    const { estado, lido } = juntarTecla(leitorFisico, evento.key, performance.now());
+    leitorFisico = estado;
+    if (!lido) return;
+    evento.preventDefault();
+    campo.value = campo.value.slice(0, Math.max(0, campo.value.length - lido.length));
+    campo.dispatchEvent(new Event("input"));
+    usarLido(lido);
+  });
+  const numero = (valor, maximo, aoMudar) => {
+    const campo = el("input", "campo");
+    campo.type = "text";
+    campo.inputMode = "numeric";
+    campo.pattern = "[0-9]*";
+    campo.maxLength = maximo;
+    campo.autocomplete = "off";
+    campo.value = valor;
+    campo.oninput = () => { campo.value = campo.value.replace(/\D/g, ""); aoMudar(campo.value); };
+    semRajada(campo);
+    return campo;
+  };
+
+  function desenhar() {
+    rolagem.innerHTML = "";
+    avisar("");
+    rolagem.append(el("div", "rotulo", "Código do produto ou de barras"));
+    const campo = el("input", "campo");
+    campo.autocomplete = "off";
+    campo.autocapitalize = "characters";
+    campo.placeholder = "Digite o código";
+    campo.value = dados.c;
+    campo.disabled = Boolean(corrigindo);
+    // Sem maxLength: código comprido demais tem de avisar, não chegar cortado.
+    campo.oninput = () => {
+      dados.c = campo.value;
+      avisar("");
+      if (dados.l) { dados.l = 0; desenhar(); rolagem.querySelector("input").focus(); }
+    };
+    semRajada(campo);
+    rolagem.append(campo);
+    if (!corrigindo && navigator.mediaDevices) {
+      rolagem.append(botao("btn ler", "Ler com a câmera", () => abrirCameraContagem(usarLido)));
+    }
+    if (armazens.length > 1) {
+      const escolhas = el("div", "escolhas");
+      armazens.forEach((armazem) => {
+        const b = botao("escolha" + (dados.a === armazem ? " marcada" : ""), "Armazém " + armazem,
+          () => { dados.a = armazem; desenhar(); jaNaLista(); });
+        b.disabled = Boolean(corrigindo);
+        escolhas.append(b);
+      });
+      rolagem.append(el("div", "rotulo", "Onde está"), escolhas);
+    }
+    if (!dados.l) {
+      const volume = numero(volumeDigitado, 2, (v) => { volumeDigitado = v; });
+      volume.disabled = Boolean(corrigindo);
+      rolagem.append(el("div", "rotulo", "Volume (caixa)"), volume);
+    }
+    rolagem.append(el("div", "rotulo", corrigindo ? "Quantidade (0 cancela)" : "Quantidade"),
+      numero(quantidade, 6, (v) => { quantidade = v; }), retorno,
+      botao("btn verde", "Registrar", registrar));
+  }
+
+  function registrar() {
+    const codigo = corrigindo || dados.l ? dados.c : codigoDoAchado(dados.c, false);
+    if (!codigo) {
+      return avisar(dados.c.trim().length > 20 ? "Código comprido demais. Informe o código do produto."
+        : "Informe o código: letras e números, sem espaço, com pelo menos um número.");
+    }
+    dados.c = codigo;
+    if (!dados.a) return avisar("Escolha o armazém.");
+    if (!corrigindo && jaNaLista()) return;
+    const volume = dados.l ? 1 : Number(volumeDigitado);
+    if (!(volume >= 1 && volume <= 20)) return avisar("O volume vai de 1 a 20.");
+    const q = Number(quantidade);
+    if (!/^\d+$/.test(quantidade) || q > LIMITE_DA_CONTAGEM || (!corrigindo && !q)) {
+      return avisar("Informe quantas unidades você achou.");
+    }
+    registrarAchado({ c: codigo, a: dados.a, v: corrigindo ? dados.v : volume, q, l: dados.l });
+    fechar();
+    bip("ok");
+    if (navigator.vibrate) navigator.vibrate(80);
+  }
+
+  cabeca.append(el("div", "rotulo", "Achado fora da lista"), botao("busca-x", "✕", fechar));
+  fundo.append(cabeca, rolagem);
+  document.body.append(fundo);
+  desenhar();
+  ouvirLeitor();
+}
+
+// Só o que esta pessoa informou: a contagem continua cega.
+function meusAchados() {
+  const bloco = el("div");
+  const lista = (!soAcompanha() && sessao.a) || [];
+  if (lista.length) bloco.append(el("div", "grupo", "Fora da lista, informado por você"));
+  lista.forEach((a) => {
+    const cartao = el("div", "volume ct conferido");
+    cartao.append(el("div", "nome", "Código " + a.c),
+      el("div", "situacao", `${quantos(a.q, "unidade", "unidades")} · armazém ${a.a}${a.l ? "" : ` · volume ${a.v}`}`));
+    const corrigir = botao("trocar", "Corrigir", () => abrirAchado(a));
+    corrigir.classList.add("so-esconde");
+    cartao.append(corrigir);
+    bloco.append(cartao);
+  });
+  return bloco;
+}
+
 // Leva ao cartão do produto e põe o cursor no campo do volume (ou no primeiro que falta).
 function irParaOItem(r, corrigir = true) {
   const it = itensE[r.item];
@@ -4086,7 +4268,8 @@ document.addEventListener("keydown", (evento) => {
   lerPeloLeitor(lido);
 }, true);
 
-async function abrirCameraContagem() {
+// paraAchado: a câmera entrega o código cru, sem procurar na lista.
+async function abrirCameraContagem(paraAchado) {
   if (soAcompanha()) return;
   const quadro = el("div", "camera");
   const video = el("video");
@@ -4097,10 +4280,12 @@ async function abrirCameraContagem() {
   let fluxo = null, parada = false;
   const dizer = (classe, mensagem) => { retorno.className = "retorno " + classe; retorno.textContent = mensagem; };
   const desligar = () => { parada = true; if (fluxo) fluxo.getTracks().forEach((t) => t.stop()); };
-  const fechar = () => { desligar(); quadro.remove(); };
+  const anterior = paraAchado ? aoLerNoLeitor : null;
+  const fechar = () => { desligar(); quadro.remove(); if (paraAchado) aoLerNoLeitor = anterior; };
   // Com a câmera aberta, o leitor de bipar vale igual a ela.
   aoLerNoLeitor = (bruto) => {
     if (!quadro.isConnected) return false;
+    if (paraAchado) { fechar(); paraAchado(bruto); return true; }
     const r = resultadoDoBip(bruto);
     if (r.ok) { fechar(); bip("ok"); irParaOItem(r); } else { dizer("errado", r.mensagem); bipLimitado("erro"); }
     return true;
@@ -4131,7 +4316,12 @@ async function abrirCameraContagem() {
   while (quadro.isConnected && !parada) {
     try {
       const achados = video.readyState >= 2 ? await leitor.detect(video) : [];
-      const lidos = achados.map((c) => resultadoDoBip(c.rawValue));
+      if (paraAchado && achados.length && !parada) {
+        fechar();
+        if (navigator.vibrate) navigator.vibrate(120);
+        return paraAchado(achados[0].rawValue);
+      }
+      const lidos = paraAchado ? [] : achados.map((c) => resultadoDoBip(c.rawValue));
       const certo = lidos.find((r) => r.ok);
       if (certo) {
         fechar();
