@@ -487,6 +487,9 @@ function listarVolumes(paradas) {
 // só vale se o dígito verificador do EAN bater, senão um código interno começado em "01" viraria EAN.
 function normalizarCodigo(bruto) {
   const texto = limparCodigo(bruto);
+  // Tem fabricante que imprime o 8006 sem o zero da frente; o dígito verificador diz qual dos dois formatos é.
+  const curto = texto.match(/^8006([1-9]\d{12})(\d{4})/);
+  if (curto && eanValido(curto[1])) return curto[1] + curto[2];
   const gs1 = texto.match(/^8006\d(\d{13})(\d{4})/);
   if (gs1) return gs1[1] + gs1[2];
   const gtin = texto.match(/^01(\d{14})/);
@@ -2008,8 +2011,7 @@ async function abrirCamera(v, cartao, depoisDaBusca) {
     if (r.tipo === "produto" && r.caixas.some((x) => x.codigo === v.codigo)) {
       if (escolhendo) return;
       const pendentes = [v, ...abasAgora().a.filter((x) => x.indice !== v.indice)];
-      const { opcoes, erroDoVolume } = candidatosDoBipDeProduto(r, pendentes, (rota.b || {})[v.codigo] || {});
-      return erroDoVolume ? erroDaLeitura(erroDoVolume) : escolherVolume(opcoes);
+      return escolherVolume(candidatosDoBipDeProduto(r, pendentes));
     }
     if (r.tipo === "produto") return erroDaLeitura(`Não é este produto. Você leu: ${r.caixas[0] ? r.caixas[0].descricao : "outro produto"}.`);
     guardarLeitura(v, normalizarCodigo(r.bruto), r.formato, vistos);
@@ -2065,21 +2067,13 @@ function juntarTecla(estado, tecla, ms) {
 }
 // fim de juntarTecla
 
-// Bip que só diz o produto nunca confere sozinho: só se escolhe à mão o volume que não tem código próprio.
-function candidatosDoBipDeProduto(achado, pendentes, codigosDoProduto) {
-  const doProduto = pendentes.filter((v) => achado.caixas.some((x) => x.codigo === v.codigo));
-  const temProprio = (volume) => {
-    const deOutros = Object.entries(codigosDoProduto).filter(([k]) => k !== String(volume)).flatMap(([, c]) => c);
-    return (codigosDoProduto[volume] || []).some((c) => !deOutros.includes(c));
-  };
+// Bip que só diz o produto nunca confere sozinho: quem bipou toca no volume que está na mão.
+function candidatosDoBipDeProduto(achado, pendentes) {
   const vistas = new Set();
-  const opcoes = doProduto.filter((v) => {
+  return pendentes.filter((v) => {
     const chave = `${v.parada}|${v.volume}`;
-    return !temProprio(v.volume) && !vistas.has(chave) && vistas.add(chave);
+    return achado.caixas.some((x) => x.codigo === v.codigo) && !vistas.has(chave) && vistas.add(chave);
   });
-  const erroDoVolume = doProduto.length && !opcoes.length
-    ? `Esse é o código do produto. Bipe o código do volume ${doProduto[0].volume} de ${doProduto[0].volumes}.` : null;
-  return { opcoes, erroDoVolume };
 }
 // fim de candidatosDoBipDeProduto
 
@@ -2146,12 +2140,7 @@ function lerPeloLeitor(bruto) {
   const achado = acharCaixas(volumes, rota.b || {}, bruto);
   const nenhuma = () => botao("btn", "Nenhuma", () => { avisoDoLeitor.remove(); avisoDoLeitor = null; });
   if (achado.tipo === "produto") {
-    const doProduto = (rota.b || {})[achado.caixas[0].codigo] || {};
-    const { opcoes: volumesDoBip, erroDoVolume } = candidatosDoBipDeProduto(achado, abasAgora().a, doProduto);
-    if (erroDoVolume) {
-      bipLimitado("erro");
-      return avisarLeitor("laranja", erroDoVolume);
-    }
+    const volumesDoBip = candidatosDoBipDeProduto(achado, abasAgora().a);
     if (volumesDoBip.length) {
       bip("atencao");
       return avisarLeitor("laranja", `${volumesDoBip[0].descricao}: qual volume?`, [
@@ -2600,14 +2589,8 @@ function bipDeProdutoRec(r, codigo, formato) {
   const pendentes = r.caixas.filter((v) => !chegou(v.indice))
     .sort((a, b) => naoVeio(a.indice) - naoVeio(b.indice) || ordemDeLeitura(a, b));
   if (!pendentes.length) return jaChegouTudo(r.caixas, codigo, formato);
-  const { opcoes, erroDoVolume } = candidatosDoBipDeProduto(r, pendentes, (rota.b || {})[produto] || {});
+  const opcoes = candidatosDoBipDeProduto(r, pendentes);
   const cartao = el("div", "rc-cartao atencao");
-  if (erroDoVolume) {
-    bip("erro");
-    cartao.append(el("div", "tit", "! Falta o volume"), el("div", "nome", bonito(pendentes[0].descricao)),
-      el("div", "", erroDoVolume));
-    return pintarCartao(cartao);
-  }
   bip("atencao");
   cartao.append(el("div", "tit", "? Qual volume"), el("div", "nome", bonito(pendentes[0].descricao)),
     el("div", "", "Esse é o código do produto. Toque no volume que está na mão."));
