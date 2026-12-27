@@ -326,6 +326,7 @@
   .busca-rolagem { flex: 1; overflow-y: auto; padding: 4px 14px 24px; }
   .achado .btn, .achado .retorno { margin-top: 12px; }
   .btn.achei { margin-bottom: 12px; }
+  .end-caixa .btn, .end-caixa .campo { margin-top: 12px; }
   .busca-res { background: var(--card); border: 1px solid var(--linha); border-left: 4px solid var(--amarelo);
     border-radius: 14px; padding: 10px 14px; margin-bottom: 10px; }
   .busca-res.f { border-left-color: var(--verde); }
@@ -424,6 +425,7 @@
   /* Depois da regra acima e com o caminho da moldura amarela: senão o selo do avulso perde a cor. */
   .selos .selo.reentrega, .conjunto.inteira > .selos .selo.reentrega { background: #1F6FEB; border-color: #1F6FEB; color: #fff; }
   .selos .selo.assistencia, .conjunto.inteira > .selos .selo.assistencia { background: #7C3AED; border-color: #7C3AED; color: #fff; }
+  .selos .selo.endereco, .conjunto.inteira > .selos .selo.endereco { background: #0F766E; border-color: #0F766E; color: #fff; }
   .busca-campo { border-radius: 30px; background: var(--card); }
   .rc-camera { border-radius: 24px; }
   .rc-mira { border-radius: 18px; }
@@ -837,7 +839,7 @@ async function abrir(codigo) {
   } catch (e) {
     throw new Error(LINK_CORTADO);
   }
-  if (!dados || dados.v !== 1 || !Array.isArray(dados.m === "E" ? dados.i : dados.p)) throw new Error("Link inválido. Peça um novo link para o CD.");
+  if (!dados || dados.v !== 1 || !Array.isArray(dados.m === "E" ? dados.i : dados.m === "G" ? dados.ru : dados.p)) throw new Error("Link inválido. Peça um novo link para o CD.");
   return dados;
 }
 
@@ -850,6 +852,13 @@ function iniciar(dados, codigo) {
     repetidos = new Map();
     ligarTempoReal();
     return iniciarContagem();
+  }
+  if (rota.m === "G") {
+    volumes = [];
+    ecomVols = [];
+    repetidos = new Map();
+    ligarTempoReal();
+    return iniciarEnderecos();
   }
   volumes = listarVolumes(rota.p);
   ecomVols = rota.m === "R" ? listarEcom(rota.e || [], volumes.length) : [];
@@ -949,7 +958,7 @@ function enfileirar(v, situacao, segundos) {
 // por código e caixa em cada abertura da câmera (o leitor roda a cada 150 ms), no máximo 60 por pessoa e rota.
 const MAX_LEITURAS = 60;
 function guardarLeitura(v, codigo, formato, vistos) {
-  if (soAcompanha()) return false;
+  if (soAcompanha() || /^END-/i.test(codigo)) return false;  // etiqueta de gaiola não é produto
   const lista = sessao.x || (sessao.x = []);
   const chave = v.indice + "|" + codigo;
   if (!codigo || vistos.has(chave) || lista.length >= MAX_LEITURAS) return false;
@@ -990,7 +999,7 @@ async function enviarFila() {
         break;
       }
       // Leitura recusada (ou função ainda não criada no Supabase) não assusta ninguém: vai no resultado do WhatsApp.
-      if (decisao.aviso && (!item.f || item.avisa)) avisoDaNuvem = item.avisa ? AVISO_DA_CONTAGEM : decisao.aviso;
+      if (decisao.aviso && (!item.f || item.avisa)) avisoDaNuvem = item.avisa ? item.recusa || AVISO_DA_CONTAGEM : decisao.aviso;
       fila.shift();
       guardar("orbiway:fila", fila);
     }
@@ -1003,6 +1012,7 @@ async function enviarFila() {
 async function buscarAndamento() {
   if (ehRecebimento()) return buscarAndamentoRec();
   if (ehContagem()) return buscarAndamentoE();
+  if (rota.m === "G") return buscarEnderecos();
   const rt = tempoReal();
   if (!rt || !sessao || navigator.onLine === false || document.visibilityState === "hidden") return;
   const [status, texto] = await chamarNuvem(rt.u, rt.k, "andamento_da_rota", { p_link: rt.l });
@@ -1072,7 +1082,7 @@ function ligarTempoReal() {
   clearInterval(relogio);
   linhasDaNuvem = [];
   avisoDaNuvem = "";
-  ids = rota.m === "E" ? [] : idsDosVolumes(rota.p).concat(rota.m === "R" ? idsDoEcom(rota.e || []) : []);
+  ids = rota.m === "E" || rota.m === "G" ? [] : idsDosVolumes(rota.p).concat(rota.m === "R" ? idsDoEcom(rota.e || []) : []);
   outros = {};
   sumidos = {};
   const rt = tempoReal();
@@ -1672,6 +1682,9 @@ function selosDoCd(v) {
   const origem = (rota.o || {})[v.cd];
   if (origem) lista.push(el("span", "origem " + CORES_DA_ORIGEM[origem], origem));
   if (v.destaque & 2) lista.push(el("span", "selo amarelo", "Orç. " + v.orcamento));
+  // Onde o produto está no estoque: só interessa a quem separa.
+  const gaiolas = sessao && sessao.pa === "S" && (rota.en || {})[v.codigo];
+  if (gaiolas) lista.push(el("span", "selo endereco", gaiolas.join(" · ")));
   return lista;
 }
 
@@ -2117,8 +2130,10 @@ function conferirPeloLeitor(v, confirmada, aMao) {
 
 function lerPeloLeitor(bruto) {
   if (!sessao || soAcompanha()) return;
+  if (rota.m !== "G" && /^END-/i.test(limparCodigo(bruto))) return avisarLeitor("laranja", "Essa é a etiqueta de uma gaiola.");
   if (aoLerNoLeitor && aoLerNoLeitor(bruto)) return;
   aoLerNoLeitor = null;
+  if (rota.m === "G") return lerNoEndereco(bruto);
   if (ehContagem()) {
     if (!naContagem) return;
     liberarSom();
@@ -4046,7 +4061,7 @@ function resultadoDoBip(bruto) {
 // no lugar do código de sair do celular.
 function codigoDoAchado(bruto, lido) {
   const codigo = lido ? normalizarCodigo(bruto) : String(bruto).trim();
-  if (!/^(?=.*\d)[A-Za-z0-9.-]{1,20}$/.test(codigo)) return "";
+  if (!/^(?=.*\d)[A-Za-z0-9.-]{1,20}$/.test(codigo) || /^END-/i.test(codigo)) return "";
   return !lido && /^\d{1,5}$/.test(codigo) ? codigo.padStart(6, "0") : codigo;
 }
 
@@ -4293,7 +4308,7 @@ async function abrirCameraContagem(paraAchado) {
     leitor = await prepararLeitor();
   } catch (e) {
     desligar();
-    return dizer("errado", "O leitor não carregou: precisa de internet na primeira vez. Feche a câmera e digite a contagem.");
+    return dizer("errado", "O leitor não carregou: precisa de internet na primeira vez. Feche a câmera e digite " + (rota.m === "G" ? "o código." : "a contagem."));
   }
   dizer("", "Procurando o código de barras…");
   while (quadro.isConnected && !parada) {
@@ -4314,7 +4329,7 @@ async function abrirCameraContagem(paraAchado) {
       }
       if (lidos.length) { dizer("errado", lidos[0].mensagem); bipLimitado("erro"); }
     } catch (e) {
-      dizer("errado", "O leitor falhou. Feche a câmera e digite a contagem.");
+      dizer("errado", "O leitor falhou. Feche a câmera e digite " + (rota.m === "G" ? "o código." : "a contagem."));
     }
     await new Promise((pronto) => setTimeout(pronto, 150));
   }
@@ -4339,6 +4354,168 @@ function resultadoDaContagem(it, q, abrir) {
 }
 
 // fim da contagem do estoque
+
+// ---------------------------------------------------------------------------
+// Endereçamento (link com m = "G"): bipa a gaiola e depois o produto. O CD traduz o que foi lido em produto.
+// ---------------------------------------------------------------------------
+let gaiolaE = "", lidoE = "", gaiolas = null;  // gaiolas: {endereço: [lido, pessoa, instante]}; null = nunca veio da nuvem
+const chaveDasGaiolas = () => `orbiway:end:${rota.id}`;
+
+// "J-07" de uma etiqueta (END-J-07) ou digitado; "" quando é etiqueta de fora das ruas; null quando não é gaiola.
+function gaiolaLida(texto, ruas) {
+  const limpo = String(texto).toUpperCase().replace(/\s+/g, "");
+  const partes = limpo.match(/^(?:END-)?([A-Z]{1,3})-?(\d{1,3})$/);
+  const rua = partes && ruas.find(([nome]) => nome === partes[1]);
+  const numero = rua ? Number(partes[2]) : 0;
+  if (numero >= 1 && numero <= 2 * rua?.[1]) return `${rua[0]}-${String(numero).padStart(2, "0")}`;
+  return rua || limpo.startsWith("END-") ? "" : null;  // "J23" é gaiola que não existe, não código de produto
+}
+
+// Por gaiola vale o registro mais novo, venha da nuvem ou deste celular (que pode ainda estar na fila).
+function juntarGaiolas(atuais, daNuvem) {
+  const juntas = { ...(atuais || {}) };
+  daNuvem.forEach(([endereco, lido, pessoa, quando]) => {
+    if (!juntas[endereco] || quando >= juntas[endereco][2]) juntas[endereco] = [lido, pessoa, quando];
+  });
+  return juntas;
+}
+// fim de juntarGaiolas
+
+function iniciarEnderecos() {
+  gaiolas = lembrar(chaveDasGaiolas());
+  gaiolaE = lidoE = "";
+  if (temCodigos() || navigator.mediaDevices) prepararLeitor().catch(() => {});
+  telaNomeG();
+}
+
+function telaNomeG() {
+  naLista = naContagem = false;
+  cabecalho("Orbiway · Endereçamento", "Endereçar gaiolas", "Entre com o seu PIN", true);
+  app.innerHTML = "";
+  rodape.className = "rodape oculto";
+  rodape.innerHTML = "";
+  const entrar = (nome, pin) => {
+    sessao = { pa: "G", pt: "", n: nome, pin, i: Math.floor(agora()), m: {}, x: [] };
+    guardar("orbiway:nome", nome);
+    salvar();
+    telaEnderecos();
+    buscarEnderecos();
+  };
+  if (!exigePin() || !tempoReal()) return app.append(el("div", "caixa vazia", "Este link não serve mais. Peça um novo ao CD."));
+  const quem = el("div");
+  app.append(quem);
+  escolherConferente(quem, entrar);
+  sessaoSalvaValida().then((salva) => {
+    if (!salva || salva.so || !document.querySelector(".nomes")) return;
+    sessao = salva;
+    telaEnderecos();
+    buscarEnderecos();
+  });
+}
+
+function textoDaGaiola() {
+  const registro = gaiolas && gaiolas[gaiolaE];
+  if (!registro) return gaiolas ? "Sem registro." : "Sem sinal ainda: não dá para saber o que está registrado.";
+  const [lido, pessoa, quando] = registro;
+  return `${lido ? "Guardado: " + lido : "Vazia"} · ${pessoa} · ${new Date(quando).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} ${hora(quando / 1000)}`;
+}
+
+function telaEnderecos(aviso) {
+  cabecalho("Orbiway · Endereçamento", gaiolaE || "Bipe a gaiola", sessao.n);
+  app.innerHTML = "";
+  rodape.className = "rodape oculto";
+  rodape.innerHTML = "";
+  const caixa = el("div", "end-caixa");
+  if (aviso) caixa.append(el("div", "retorno " + aviso[0], aviso[1]));
+  if (gaiolaE) caixa.append(el("div", "caixa", textoDaGaiola()));
+  if (gaiolaE && lidoE) {
+    caixa.append(el("div", "caixa", "Lido: " + lidoE), botao("btn verde", `Guardar em ${gaiolaE}`, () => guardarNaGaiola(lidoE)));
+  }
+  if (navigator.mediaDevices) {
+    caixa.append(botao("btn amarelo ler", gaiolaE ? "Ler o produto" : "Ler a gaiola", () => abrirCameraContagem(lerNoEndereco)));
+  }
+  const campo = el("input", "campo");
+  campo.placeholder = gaiolaE ? "ou digite o código do produto" : "ou digite a gaiola, ex.: J07";
+  campo.maxLength = 30;
+  campo.autocomplete = "off";
+  // Mais de 6 caracteres é código de etiqueta (leitor no campo ou barra digitada): passa pela mesma limpeza da câmera.
+  const usar = () => { const valor = campo.value.trim(); if (valor) lerNoEndereco(valor, valor.length <= 6); };
+  // O leitor de bipar digita no campo que estiver com o cursor e termina em Enter.
+  campo.addEventListener("keydown", (evento) => {
+    if (evento.key !== "Enter") return;
+    evento.preventDefault();
+    usar();
+  });
+  caixa.append(campo, botao("btn", "Usar o que digitei", usar));
+  if (gaiolaE) {
+    caixa.append(botao("btn nao", "Gaiola vazia", () => guardarNaGaiola("")),
+      botao("trocar", "Trocar de gaiola", () => { gaiolaE = lidoE = ""; telaEnderecos(); }));
+  }
+  caixa.append(botao("trocar", "Trocar de nome", () => { sairDaSessao(); gaiolaE = lidoE = ""; telaNomeG(); }), lugarDoEstado());
+  app.append(caixa);
+  pintarEstado();
+}
+
+function lerNoEndereco(bruto, digitado) {
+  if (!sessao) return;
+  liberarSom();
+  const gaiola = gaiolaLida(digitado ? bruto : limparCodigo(bruto), rota.ru);
+  const recusar = (texto) => { bip("erro"); telaEnderecos(["errado", texto]); };
+  if (gaiola === "") return recusar("Esse endereço não existe nas ruas do estoque.");
+  if (gaiola) {
+    gaiolaE = gaiola;
+    lidoE = "";
+    bip("ok");
+    return telaEnderecos();
+  }
+  if (!gaiolaE) return recusar("Bipe a gaiola primeiro.");
+  const codigo = codigoDoAchado(bruto, !digitado);
+  if (!codigo) return recusar("Não deu para usar este código. Leia o código do produto.");
+  lidoE = codigo;
+  bip("ok");
+  telaEnderecos();
+}
+
+function guardarNaGaiola(lido) {
+  const rt = tempoReal();
+  if (!rt || !gaiolaE) return;
+  const quando = Math.round(agora() * 1000);
+  gaiolas = { ...(gaiolas || {}), [gaiolaE]: [lido, sessao.n, quando] };
+  guardar(chaveDasGaiolas(), gaiolas);
+  empilhar({ u: rt.u, k: rt.k, f: "registrar_endereco", avisa: true, recusa: "O tempo real recusou um endereço. Avise o CD.",
+    c: { p_link: rt.l, p_endereco: gaiolaE, p_lido: lido, p_pessoa: sessao.n, p_aparelho: aparelho(),
+      p_registrado_em: new Date(quando).toISOString() } });
+  guardar("orbiway:fila", fila);
+  const feito = `${gaiolaE} ${lido ? "guardada" : "marcada como vazia"}. Bipe a próxima.`;
+  gaiolaE = lidoE = "";
+  bip("ok");
+  if (navigator.vibrate) navigator.vibrate(60);
+  telaEnderecos(["certo", feito]);
+  enviarFila();
+}
+
+async function buscarEnderecos() {
+  const rt = tempoReal();
+  if (!rt || !sessao || !sessao.pin || aguardandoPin || navigator.onLine === false
+      || document.visibilityState === "hidden") return;
+  const [status, texto] = await chamarNuvem(rt.u, rt.k, "enderecos_do_link",
+    { p_link: rt.l, p_pessoa: sessao.n, p_pin: sessao.pin });
+  if (status !== 200) return;
+  let resposta = null;
+  try { resposta = JSON.parse(texto); } catch (e) { return; }
+  if (!resposta) return;
+  // PIN recusado: parar de perguntar, o quinto erro trava a pessoa.
+  if (resposta.situacao === "pin_invalido" || resposta.situacao === "travado") {
+    aguardandoPin = true;
+    return pedirPinDeNovo(resposta.situacao);
+  }
+  if (resposta.situacao !== "ok" || !Array.isArray(resposta.enderecos)) return;
+  const antes = gaiolaE && textoDaGaiola();
+  gaiolas = juntarGaiolas(gaiolas, resposta.enderecos);
+  guardar(chaveDasGaiolas(), gaiolas);
+  // Só redesenha se o que está na tela mudou: senão apagaria o que a pessoa está digitando.
+  if (gaiolaE && textoDaGaiola() !== antes && !document.querySelector(".camera")) telaEnderecos();
+}
 
 // Guarda a página no celular para ela abrir de novo sem internet.
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
