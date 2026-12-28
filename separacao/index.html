@@ -469,11 +469,13 @@
 function listarVolumes(paradas) {
   const lista = [];
   paradas.forEach(([parada, filial, orcamento, loja, itens]) => {
-    itens.forEach(([cd, destaque, codigo, descricao, quantidade, porUnidade, grupo]) => {
+    itens.forEach(([cd, destaque, codigo, descricao, quantidade, porUnidade, grupo, vao]) => {
+      // vao: só no avulso que leva parte das caixas.
+      const caixas = vao || Array.from({ length: Math.max(porUnidade, 1) }, (_, i) => i + 1);
       for (let unidade = 1; unidade <= quantidade; unidade++) {
-        for (let volume = 1; volume <= Math.max(porUnidade, 1); volume++) {
+        for (const volume of caixas) {
           lista.push({ indice: lista.length, parada, filial, orcamento, loja, cd, destaque, codigo, descricao,
-                       unidade, unidades: quantidade, volume, volumes: porUnidade, grupo });
+                       unidade, unidades: quantidade, volume, volumes: porUnidade, grupo, ...(vao && { vao }) });
         }
       }
     });
@@ -558,7 +560,9 @@ function acharCaixas(volumes, codigos, bruto) {
   if (!volume || outros.length) return { tipo: "produto", caixas };
   const doVolume = caixas.filter((v) => v.volume === volume);
   // O EAN sem volume só diz o volume quando todos os outros têm código próprio. A contagem segue usando "peloEan".
-  if (peloEan && caixas.some((x) => x.volume !== volume && !(codigos[achado[0]][x.volume] || []).length)) {
+  // Conta todos os volumes do cadastro, não só os do link: o avulso pode levar parte das caixas.
+  const semCodigo = (n) => n !== volume && !(codigos[achado[0]][n] || []).length;
+  if (peloEan && Array.from({ length: Math.max(...caixas.map((x) => x.volumes)) }, (_, i) => i + 1).some(semCodigo)) {
     return { tipo: "produto", caixas, peloEan: doVolume };
   }
   return { tipo: "caixa", caixas: doVolume };
@@ -584,11 +588,11 @@ function idsDosVolumes(paradas) {
   const ids = [];
   let item = 0;
   paradas.forEach(([, , , , itens]) => {
-    itens.forEach(([, , , , quantidade, porUnidade]) => {
+    itens.forEach(([, , , , quantidade, porUnidade, , vao]) => {
       const numero = String(++item).padStart(2, "0");
       const total = Math.max(porUnidade, 1);
       for (let unidade = 1; unidade <= quantidade; unidade++) {
-        for (let volume = 1; volume <= total; volume++) {
+        for (const volume of vao || Array.from({ length: total }, (_, i) => i + 1)) {
           ids.push(`${numero}${quantidade > 1 ? "." + unidade : ""}-${volume}/${total}`);
         }
       }
@@ -1701,8 +1705,10 @@ function origemDaBusca(v) {
 function conjuntoDoProduto(v) {
   const bloco = el("div", "conjunto" + (v.destaque & 4 ? " inteira" : ""));
   const faixa = el("div", "faixa-conjunto",
-    `1 produto em ${v.volumes} caixas${v.unidades > 1 ? ` · unidade ${v.unidade} de ${v.unidades}` : ""}`);
-  faixa.append(el("small", "", "É a mesma mercadoria: pegue uma caixa de cada volume."));
+    (v.vao ? `Só ${v.vao.length === 1 ? "o vol" : "os vols"} ${v.vao.join(" e ")} de ${v.volumes}` : `1 produto em ${v.volumes} caixas`)
+    + (v.unidades > 1 ? ` · unidade ${v.unidade} de ${v.unidades}` : ""));
+  faixa.append(el("small", "", !v.vao ? "É a mesma mercadoria: pegue uma caixa de cada volume."
+    : v.vao.length === 1 ? "Só essa caixa vai: não procure as outras." : "Só esses volumes vão: não procure os outros."));
   const selos = el("div", "selos");
   selos.append(...selosDoCd(v));
   bloco.append(faixa, el("div", "nome", v.descricao), selos);
@@ -1806,7 +1812,7 @@ function telaLista(chamada) {
     // Nas abas de feitos a ordem é a do relógio: cada caixa vai solta, com o próprio nome.
     if (abaAberta !== "a") return app.append(cartaoDoVolume(v, true));
     if (v.volumes < 2) return app.append(cartaoDoVolume(v));
-    const chave = [titulo, v.cd, v.codigo, v.descricao, v.unidade].join("|");
+    const chave = [titulo, v.cd, v.codigo, v.descricao, v.unidade, v.vao].join("|");
     if (chave !== produto) {
       produto = chave;
       app.append((conjunto = conjuntoDoProduto(v)));
@@ -2166,6 +2172,7 @@ function lerPeloLeitor(bruto) {
   const opcoes = caixasDoBip(achado, abasAgora().a);
   if (!opcoes.length) {
     bipLimitado("erro");
+    if (achado.tipo === "caixa" && !achado.caixas.length) return avisarLeitor("erro", "Esse volume não está nesta rota. Confira a caixa.");
     if (achado.caixas && achado.caixas.length) {
       return avisarLeitor("laranja", `${nomeDaCaixa(achado.caixas[0])}: já ${sessao.pa === "C" ? "carregado" : "separado"} ou fora desta parte.`);
     }
