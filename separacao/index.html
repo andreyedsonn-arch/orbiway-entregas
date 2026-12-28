@@ -315,6 +315,9 @@
   .ct-grade { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 12px; }
   .ct-grade label span { display: block; text-align: center; font-size: .8rem; color: var(--suave); margin-bottom: 4px; }
   .ct-campo { text-align: center; padding: 12px 4px; font-size: 1.15rem; min-width: 0; }
+  .ct-grade label small { display: block; text-align: center; font-size: .8rem; color: var(--suave); margin-top: 4px; }
+  .ct-ja { margin-top: 12px; padding: 10px 12px; border: 1px solid #FFD400; border-radius: 12px; background: rgba(255, 212, 0, .14); font-weight: 700; }
+  .acoes.soma { grid-template-columns: 1fr; }  /* um embaixo do outro: com vários volumes o total é comprido */
   .busca { position: fixed; inset: 0; z-index: 18; background: var(--bg); display: flex; flex-direction: column; }
   .busca header { padding: calc(12px + env(safe-area-inset-top)) 18px 8px; display: flex; justify-content: space-between;
     align-items: center; }
@@ -3756,7 +3759,9 @@ function situacaoDoItem(totalVolumes, minhas, nuvem, pedidaEm, minhaPessoa) {
   if (nuvem) Object.entries(nuvem.volumes).forEach(([v, [q, quando, pessoa]]) => { por[Number(v)] = { q, quando, pessoa }; });
   if (minhas) {
     minhas.q.forEach((q, i) => {
-      if (!por[i + 1] || minhas.t >= por[i + 1].quando) por[i + 1] = { q, quando: minhas.t, pessoa: minhaPessoa };
+      // null: volume que este celular deixou sem contar. "t" é uma hora por volume quando só alguns foram corrigidos.
+      const quando = Array.isArray(minhas.t) ? minhas.t[i] : minhas.t;
+      if (q !== null && (!por[i + 1] || quando >= por[i + 1].quando)) por[i + 1] = { q, quando, pessoa: minhaPessoa };
     });
   }
   const contados = Object.keys(por).map(Number).filter((v) => v >= 1 && v <= totalVolumes);
@@ -3765,6 +3770,7 @@ function situacaoDoItem(totalVolumes, minhas, nuvem, pedidaEm, minhaPessoa) {
   const completo = contados.length === totalVolumes;
   const recontar = Boolean(pedidaEm) && pedidaEm > quando;
   return { quantidades: Array.from({ length: totalVolumes }, (_, i) => (por[i + 1] ? por[i + 1].q : null)),
+    horas: Array.from({ length: totalVolumes }, (_, i) => (por[i + 1] ? por[i + 1].quando : 0)),
     contados: contados.length, completo, quando, pessoa: ultimo ? ultimo.pessoa : "", recontar,
     aba: recontar ? "r" : completo ? "f" : "a" };
 }
@@ -3776,6 +3782,17 @@ function podeConfirmar(valores, totalVolumes) {
     && valores.every((v) => /^\d{1,6}$/.test(String(v).trim()) && Number(v) <= LIMITE_DA_CONTAGEM);
 }
 // fim de podeConfirmar
+
+// Correção de um produto já contado. Campo vazio não mexe no volume (nunca contado continua null); null no lugar da
+// lista = botão desligado (nada digitado ou total acima do limite).
+function totaisDaCorrecao(anteriores, valores) {
+  const digitados = valores.map((v) => (v === "" ? null : Number(v)));
+  const dentro = (totais) => (digitados.some((d) => d !== null)
+    && totais.every((t) => t === null || t <= LIMITE_DA_CONTAGEM) ? totais : null);
+  return { somar: dentro(digitados.map((d, i) => (d === null ? anteriores[i] : (anteriores[i] || 0) + d))),
+    trocar: dentro(digitados.map((d, i) => (d === null ? anteriores[i] : d))) };
+}
+// fim de totaisDaCorrecao
 
 // Para qual produto vai o código bipado: o que ainda precisa de contagem, com a recontagem na frente.
 function itemDoBip(caixas, abasDosItens) {
@@ -3938,6 +3955,93 @@ function campoDaContagem(valores, i, total, aoMudar) {
   return campo;
 }
 
+// Os campos de quantidade: um com − e +, ou um por volume. `aoRotulo` recebe cada célula dos volumes.
+function camposDaContagem(it, valores, atualizar, aoRotulo) {
+  const campos = el("div", it.volumes === 1 ? "ct-um" : "ct-grade");
+  if (it.volumes === 1) {
+    const campo = campoDaContagem(valores, 0, 1, atualizar);
+    const ajustar = (passo) => {
+      valores[0] = String(Math.min(LIMITE_DA_CONTAGEM, Math.max(0, (Number(valores[0]) || 0) + passo)));
+      campo.value = valores[0];
+      atualizar();
+    };
+    campos.append(botao("btn so-esconde", "−", () => ajustar(-1)), campo, botao("btn so-esconde", "+", () => ajustar(1)));
+  } else {
+    campos.style.gridTemplateColumns = `repeat(${Math.min(5, it.volumes)}, 1fr)`;
+    for (let i = 0; i < it.volumes; i++) {
+      const celula = el("label");
+      celula.append(el("span", "", `${i + 1}/${it.volumes}`), campoDaContagem(valores, i, it.volumes, atualizar));
+      if (aoRotulo) aoRotulo(celula, i);
+      campos.append(celula);
+    }
+  }
+  return campos;
+}
+
+function fecharCartaoDaContagem(it) {
+  delete digitadoE[it.chave];
+  editandoE = null;
+  const rolagem = window.scrollY;
+  telaContagem(true);
+  window.scrollTo(0, rolagem);
+}
+
+function naoTem(it) {
+  return botao("btn nao so-esconde", "Não tem", () => {
+    registrarContagem(it, Array(it.volumes).fill(0));
+    fecharCartaoDaContagem(it);
+    avisarContagem(it);
+  });
+}
+
+const listaDeQuantidades = (quantidades) => quantidades.map((q) => (q === null ? "—" : q)).join(" · ");
+
+// Produto já contado (inteiro ou em parte): mostra o que tinha e deixa somar ou trocar, com o total no botão.
+function corrigirContagem(cartao, it) {
+  const guardado = digitadoE[it.chave];
+  // Digitado de um cartão em branco não vale aqui: somaria de novo um número que já era o total.
+  const valores = guardado && guardado.correcao ? guardado
+    : (digitadoE[it.chave] = Object.assign(Array(it.volumes).fill(""), { correcao: true }));
+  const faixa = el("div", "ct-ja");
+  const eram = [];
+  const gravar = (modo) => () => {
+    if (digitadoE[it.chave] !== valores) return;  // toque duplo no botão que já gravou
+    const atual = estadoDoItem(it);
+    const totais = !atual.recontar && totaisDaCorrecao(atual.quantidades, valores)[modo];
+    if (!totais) return telaContagem(true);
+    registrarContagem(it, totais, valores.map((v) => v !== ""));
+    fecharCartaoDaContagem(it);
+    avisarContagem(it);
+  };
+  const somar = botao("btn verde so-esconde", "Somar", gravar("somar"));
+  const trocar = botao("btn amarelo so-esconde", "Trocar", gravar("trocar"));
+  const atualizar = () => {
+    const atual = estadoDoItem(it);
+    if (atual.recontar) return telaContagem(true);
+    faixa.textContent = `Já contado: ${listaDeQuantidades(atual.quantidades)} · ${atual.pessoa} ${hora(atual.quando / 1000)}`;
+    eram.forEach((era, i) => { era.textContent = `era ${atual.quantidades[i] === null ? "—" : atual.quantidades[i]}`; });
+    const totais = totaisDaCorrecao(atual.quantidades, valores);
+    [["Somar", somar, totais.somar], ["Trocar", trocar, totais.trocar]].forEach(([nome, alvo, total]) => {
+      alvo.disabled = !total;
+      alvo.textContent = total ? `${nome} → ${listaDeQuantidades(total)}` : nome;
+    });
+  };
+  cartao.acompanhar = atualizar;  // contagem nova de outra pessoa com o cartão aberto
+  const campos = camposDaContagem(it, valores, atualizar, (celula) => {
+    const era = el("small", "");
+    eram.push(era);
+    celula.append(era);
+  });
+  const acoes = el("div", "acoes soma");
+  acoes.append(somar, trocar, naoTem(it));
+  cartao.append(faixa, campos, acoes);
+  if (editandoE === it.chave) {
+    cartao.append(botao("trocar so-esconde", "Cancelar", () => fecharCartaoDaContagem(it)));
+  }
+  atualizar();
+  return cartao;
+}
+
 function cartaoDaContagem(it, s) {
   const contado = s.aba === "f" && editandoE !== it.chave;
   const cartao = el("div", "volume ct" + (contado ? " conferido" : s.recontar ? " faltou" : ""));
@@ -3955,43 +4059,24 @@ function cartaoDaContagem(it, s) {
     cartao.append(corrigir);
     return cartao;
   }
-  if (s.recontar) cartao.append(el("div", "situacao", "Recontagem pedida"));
+  // Recontagem pedida pelo CD é às cegas: nem o número anterior nem o que se digitava para somar.
+  if (s.recontar) {
+    cartao.append(el("div", "situacao", "Recontagem pedida"));
+    if (digitadoE[it.chave] && digitadoE[it.chave].correcao) delete digitadoE[it.chave];
+  } else if (s.contados && !soAcompanha()) {
+    return corrigirContagem(cartao, it);
+  }
   const valores = digitadoE[it.chave] || (digitadoE[it.chave] = Array(it.volumes).fill(""));
-  const confirmar = botao("btn verde", "Confirmar contagem", () => {
+  const confirmar = botao("btn verde so-esconde", "Confirmar contagem", () => {
+    if (digitadoE[it.chave] !== valores) return;
     registrarContagem(it, valores.map(Number));
-    delete digitadoE[it.chave];
-    editandoE = null;
-    const rolagem = window.scrollY;
-    telaContagem(true);
-    window.scrollTo(0, rolagem);
+    fecharCartaoDaContagem(it);
     avisarContagem(it);
   });
   const atualizar = () => { confirmar.disabled = !podeConfirmar(valores, it.volumes); };
-  const campos = el("div", it.volumes === 1 ? "ct-um" : "ct-grade");
-  if (it.volumes === 1) {
-    const campo = campoDaContagem(valores, 0, 1, atualizar);
-    const ajustar = (passo) => {
-      valores[0] = String(Math.min(LIMITE_DA_CONTAGEM, Math.max(0, (Number(valores[0]) || 0) + passo)));
-      campo.value = valores[0];
-      atualizar();
-    };
-    campos.append(botao("btn so-esconde", "−", () => ajustar(-1)), campo, botao("btn so-esconde", "+", () => ajustar(1)));
-  } else {
-    campos.style.gridTemplateColumns = `repeat(${Math.min(5, it.volumes)}, 1fr)`;
-    for (let i = 0; i < it.volumes; i++) {
-      const celula = el("label");
-      celula.append(el("span", "", `${i + 1}/${it.volumes}`), campoDaContagem(valores, i, it.volumes, atualizar));
-      campos.append(celula);
-    }
-  }
+  const campos = camposDaContagem(it, valores, atualizar);
   const acoes = el("div", "acoes");
-  acoes.append(confirmar, botao("btn nao", "Não tem", () => {
-    registrarContagem(it, Array(it.volumes).fill(0));
-    delete digitadoE[it.chave];
-    editandoE = null;
-    telaContagem(true);
-    avisarContagem(it);
-  }));
+  acoes.append(confirmar, naoTem(it));
   atualizar();
   cartao.append(campos, acoes);
   return cartao;
@@ -4009,15 +4094,19 @@ function avisarContagem(it) {
 }
 
 // Cada volume vai como uma contagem, pela mesma fila que guarda o envio sem internet.
-function registrarContagem(it, quantidades) {
+// `mexidos` (correção): só esses volumes sobem; os outros ficam com a hora que tinham e não passam por cima de ninguém.
+function registrarContagem(it, quantidades, mexidos) {
   if (soAcompanha()) return;
-  const instante = Math.round(agora() * 1000);
-  sessao.m[it.chave] = { q: quantidades, t: instante };
+  // Vence a contagem que está na tela mesmo se ela veio de um celular com o relógio adiantado.
+  const antes = estadoDoItem(it);
+  const instante = Math.max(Math.round(agora() * 1000), antes.quando + 1);
+  sessao.m[it.chave] = { q: quantidades, t: mexidos ? mexidos.map((m, i) => (m ? instante : antes.horas[i])) : instante };
   salvar();
   const rt = tempoReal();
   if (!rt) return;
   const quando = new Date(instante).toISOString();
   quantidades.forEach((quantidade, i) => {
+    if (quantidade === null || (mexidos && !mexidos[i])) return;
     empilhar({ u: rt.u, k: rt.k, f: "registrar_contagem", avisa: true,
       c: { p_link: rt.l, p_codigo: it.codigo, p_armazem: it.armazem, p_volume: i + 1, p_quantidade: quantidade,
         p_pessoa: sessao.n, p_aparelho: aparelho(), p_contado_em: quando } });
@@ -4049,6 +4138,9 @@ async function buscarAndamentoE() {
     const rolagem = window.scrollY;
     telaContagem(true);
     window.scrollTo(0, rolagem);
+  } else if (naContagem) {
+    // Sem redesenhar (alguém digitando): só o "Já contado" e os botões acompanham.
+    app.querySelectorAll(".ct").forEach((cartao) => cartao.acompanhar && cartao.acompanhar());
   }
 }
 
@@ -4246,7 +4338,11 @@ function meusAchados() {
 function irParaOItem(r, corrigir = true) {
   const it = itensE[r.item];
   const aba = estadoDoItem(it).aba;
-  if (aba === "f" && corrigir) editandoE = it.chave;
+  // Só ao abrir: um segundo bipe no cartão aberto não apaga o que está sendo digitado.
+  if (aba === "f" && corrigir && !soAcompanha() && editandoE !== it.chave) {
+    editandoE = it.chave;
+    delete digitadoE[it.chave];
+  }
   abaE = aba === "f" ? "f" : "a";
   telaContagem(true);
   const cartao = [...app.querySelectorAll(".ct")].find((c) => c.dataset.chave === it.chave);
