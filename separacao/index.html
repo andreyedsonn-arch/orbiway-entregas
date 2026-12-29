@@ -4417,9 +4417,17 @@ async function abrirCameraContagem(paraAchado) {
     return dizer("errado", "O leitor não carregou: precisa de internet na primeira vez. Feche a câmera e digite " + (rota.m === "G" ? "o código." : "a contagem."));
   }
   dizer("", "Procurando o código de barras…");
+  let lidoAntes = "";
   while (quadro.isConnected && !parada) {
     try {
-      const achados = video.readyState >= 2 ? await leitor.detect(video) : [];
+      let achados = video.readyState >= 2 ? await leitor.detect(video) : [];
+      if (rota.m === "G" && achados.length && !parada) {
+        // A câmera às vezes inventa número que passa no dígito verificador: só vale o que ela ler igual duas vezes.
+        const valor = melhorNoEndereco(achados, rota.ru);
+        if (!valor) dizer("atencao", "Aponte para as barras, não para o quadradinho.");
+        achados = valor && valor === lidoAntes ? [{ rawValue: valor }] : [];
+        if (valor) lidoAntes = valor;
+      }
       if (paraAchado && achados.length && !parada) {
         fechar();
         if (navigator.vibrate) navigator.vibrate(120);
@@ -4466,6 +4474,19 @@ function resultadoDaContagem(it, q, abrir) {
 // ---------------------------------------------------------------------------
 let gaiolaE = "", lidoE = "", gaiolas = null;  // gaiolas: {endereço: [lido, pessoa, instante]}; null = nunca veio da nuvem
 const chaveDasGaiolas = () => `orbiway:end:${rota.id}`;
+
+// Etiqueta de unidade (o quadradinho "3001..."): é um número por caixa, nunca é código de produto.
+const ETIQUETA_DE_UNIDADE = /^3001\d{16}$/;
+
+// Das leituras de um quadro, a que vale no endereçamento, ou "". Só barras, e o EAN antes do número de série.
+function melhorNoEndereco(achados, ruas) {
+  const servem = achados.filter((a) => !["data_matrix", "qr_code"].includes(a.format)
+    && !ETIQUETA_DE_UNIDADE.test(limparCodigo(a.rawValue))
+    && (gaiolaLida(limparCodigo(a.rawValue), ruas) !== null || codigoDoAchado(a.rawValue, true)));
+  const melhor = servem.find((a) => /^(ean|upc)/.test(a.format)) || servem[0];
+  return melhor ? melhor.rawValue : "";
+}
+// fim de melhorNoEndereco
 
 // "J-07" de uma etiqueta (END-J-07) ou digitado; "" quando é etiqueta de fora das ruas; null quando não é gaiola.
 function gaiolaLida(texto, ruas) {
@@ -4635,6 +4656,7 @@ function lerNoEndereco(bruto, digitado) {
   if (!gaiolaE) return recusar("Bipe a gaiola primeiro.");
   const codigo = codigoDoAchado(bruto, !digitado);
   if (!codigo) return recusar("Não deu para usar este código. Leia o código do produto.");
+  if (ETIQUETA_DE_UNIDADE.test(codigo)) return recusar("Essa é a etiqueta do quadradinho. Leia o código de barras ou digite o código do produto.");
   if (dentroDaGaiola().some(([lido]) => lido === codigo)) {
     lidoE = "";
     bip("erro");
