@@ -330,6 +330,9 @@
   .achado .btn, .achado .retorno { margin-top: 12px; }
   .btn.achei { margin-bottom: 12px; }
   .end-caixa .btn, .end-caixa .campo { margin-top: 12px; }
+  .end-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid var(--linha); padding: 8px 0; margin-top: 8px; }
+  .end-item span { display: block; color: var(--suave); font-size: .82rem; }
+  .end-item .trocar { padding: 8px 4px; }
   .busca-res { background: var(--card); border: 1px solid var(--linha); border-left: 4px solid var(--amarelo);
     border-radius: 14px; padding: 10px 14px; margin-bottom: 10px; }
   .busca-res.f { border-left-color: var(--verde); }
@@ -4474,11 +4477,36 @@ function gaiolaLida(texto, ruas) {
   return rua || limpo.startsWith("END-") ? "" : null;  // "J23" é gaiola que não existe, não código de produto
 }
 
-// Por gaiola vale o registro mais novo, venha da nuvem ou deste celular (que pode ainda estar na fila).
+// Cada gaiola é uma lista de registros [lido, pessoa, instante]. Aparelho com o guardado antigo tem um registro solto.
+const registrosDe = (guardado) => (!guardado ? [] : typeof guardado[0] === "string" ? [guardado] : guardado);
+const zeraAGaiola = (lido) => !/^[+-]/.test(lido);
+
+// O que está na gaiola: "+" guarda junto, "-" tira, sem sinal troca tudo. Mesma regra de conteudo() no enderecamento.py.
+function conteudoDaGaiola(registros) {
+  const dentro = new Map();
+  registros.forEach(([lido, pessoa, quando]) => {
+    if (zeraAGaiola(lido)) dentro.clear();
+    const codigo = lido.replace(/^[+-]/, "");
+    if (lido.startsWith("-")) dentro.delete(codigo);
+    else if (codigo) dentro.set(codigo, [codigo, pessoa, quando]);
+  });
+  return [...dentro.values()];
+}
+
+// Junta os da nuvem com os deste celular (que podem ainda estar na fila), na ordem da hora em que foram feitos.
 function juntarGaiolas(atuais, daNuvem) {
-  const juntas = { ...(atuais || {}) };
+  const juntas = {};
+  Object.entries(atuais || {}).forEach(([endereco, guardado]) => { juntas[endereco] = [...registrosDe(guardado)]; });
   daNuvem.forEach(([endereco, lido, pessoa, quando]) => {
-    if (!juntas[endereco] || quando >= juntas[endereco][2]) juntas[endereco] = [lido, pessoa, quando];
+    const lista = juntas[endereco] || (juntas[endereco] = []);
+    if (!lista.some((r) => r[0] === lido && r[1] === pessoa && r[2] === quando)) lista.push([lido, pessoa, quando]);
+  });
+  Object.keys(juntas).forEach((endereco) => {
+    const lista = juntas[endereco].sort((a, b) => a[2] - b[2]);
+    // o que veio antes de um "troca tudo" não conta mais e não precisa ficar no aparelho
+    let inicio = 0;
+    lista.forEach((r, i) => { if (zeraAGaiola(r[0])) inicio = i; });
+    juntas[endereco] = lista.slice(inicio);
   });
   return juntas;
 }
@@ -4516,11 +4544,33 @@ function telaNomeG() {
   });
 }
 
+const quandoNaGaiola = (quando) => `${new Date(quando).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} ${hora(quando / 1000)}`;
+
 function textoDaGaiola() {
-  const registro = gaiolas && gaiolas[gaiolaE];
-  if (!registro) return gaiolas ? "Sem registro." : "Sem sinal ainda: não dá para saber o que está registrado.";
-  const [lido, pessoa, quando] = registro;
-  return `${lido ? "Guardado: " + lido : "Vazia"} · ${pessoa} · ${new Date(quando).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} ${hora(quando / 1000)}`;
+  const registros = registrosDe(gaiolas && gaiolas[gaiolaE]);
+  if (!registros.length) return gaiolas ? "Sem registro." : "Sem sinal ainda: não dá para saber o que está registrado.";
+  const dentro = conteudoDaGaiola(registros);
+  if (dentro.length) return dentro.map(([lido, pessoa, quando]) => `Guardado: ${lido} · ${pessoa} · ${quandoNaGaiola(quando)}`).join("\n");
+  const [, pessoa, quando] = registros[registros.length - 1];
+  return `Vazia · ${pessoa} · ${quandoNaGaiola(quando)}`;
+}
+
+const dentroDaGaiola = () => conteudoDaGaiola(registrosDe(gaiolas && gaiolas[gaiolaE]));
+
+function caixaDaGaiola() {
+  const dentro = dentroDaGaiola();
+  if (!dentro.length) return el("div", "caixa", textoDaGaiola());
+  const caixa = el("div", "caixa");
+  caixa.append(el("b", "", dentro.length === 1 ? "1 produto aqui" : `${dentro.length} produtos aqui`));
+  dentro.forEach(([lido, pessoa, quando]) => {
+    const linha = el("div", "end-item"), texto = el("div");
+    texto.append(el("b", "", lido), el("span", "", `${pessoa} · ${quandoNaGaiola(quando)}`));
+    linha.append(texto, botao("trocar", "tirar", () => {
+      if (confirm(`Tirar ${lido} da gaiola ${gaiolaE}?`)) guardarNaGaiola("-" + lido);
+    }));
+    caixa.append(linha);
+  });
+  return caixa;
 }
 
 function telaEnderecos(aviso) {
@@ -4530,9 +4580,17 @@ function telaEnderecos(aviso) {
   rodape.innerHTML = "";
   const caixa = el("div", "end-caixa");
   if (aviso) caixa.append(el("div", "retorno " + aviso[0], aviso[1]));
-  if (gaiolaE) caixa.append(el("div", "caixa", textoDaGaiola()));
+  if (gaiolaE) caixa.append(caixaDaGaiola());
   if (gaiolaE && lidoE) {
-    caixa.append(el("div", "caixa", "Lido: " + lidoE), botao("btn verde", `Guardar em ${gaiolaE}`, () => guardarNaGaiola(lidoE)));
+    const temOutros = dentroDaGaiola().length > 0;
+    // sempre "+" mesmo com a gaiola parecendo vazia: outro celular sem sinal pode ter guardado nela
+    caixa.append(el("div", "caixa", "Lido: " + lidoE),
+      botao("btn verde", temOutros ? "Guardar junto" : `Guardar em ${gaiolaE}`, () => guardarNaGaiola("+" + lidoE)));
+    if (temOutros) {
+      caixa.append(botao("btn", "Trocar tudo por este", () => {
+        if (confirm(`Tirar tudo de ${gaiolaE} e deixar só ${lidoE}?`)) guardarNaGaiola(lidoE);
+      }));
+    }
   }
   if (navigator.mediaDevices) {
     caixa.append(botao("btn amarelo ler", gaiolaE ? "Ler o produto" : "Ler a gaiola", () => abrirCameraContagem(lerNoEndereco)));
@@ -4551,8 +4609,11 @@ function telaEnderecos(aviso) {
   });
   caixa.append(campo, botao("btn", "Usar o que digitei", usar));
   if (gaiolaE) {
-    caixa.append(botao("btn nao", "Gaiola vazia", () => guardarNaGaiola("")),
-      botao("trocar", "Trocar de gaiola", () => { gaiolaE = lidoE = ""; telaEnderecos(); }));
+    caixa.append(botao("btn amarelo", "Próxima gaiola", () => { gaiolaE = lidoE = ""; telaEnderecos(); }),
+      botao("btn nao", "Gaiola vazia", () => {
+        const quantos = dentroDaGaiola().length;
+        if (quantos < 2 || confirm(`${gaiolaE} tem ${quantos} produtos. Marcar como vazia?`)) guardarNaGaiola("");
+      }));
   }
   caixa.append(botao("trocar", "Trocar de nome", () => { sairDaSessao(); gaiolaE = lidoE = ""; telaNomeG(); }), lugarDoEstado());
   app.append(caixa);
@@ -4574,6 +4635,11 @@ function lerNoEndereco(bruto, digitado) {
   if (!gaiolaE) return recusar("Bipe a gaiola primeiro.");
   const codigo = codigoDoAchado(bruto, !digitado);
   if (!codigo) return recusar("Não deu para usar este código. Leia o código do produto.");
+  if (dentroDaGaiola().some(([lido]) => lido === codigo)) {
+    lidoE = "";
+    bip("erro");
+    return telaEnderecos(["atencao", `${codigo} já está na gaiola ${gaiolaE}.`]);
+  }
   lidoE = codigo;
   bip("ok");
   telaEnderecos();
@@ -4583,14 +4649,17 @@ function guardarNaGaiola(lido) {
   const rt = tempoReal();
   if (!rt || !gaiolaE) return;
   const quando = Math.round(agora() * 1000);
-  gaiolas = { ...(gaiolas || {}), [gaiolaE]: [lido, sessao.n, quando] };
+  gaiolas = juntarGaiolas(gaiolas, [[gaiolaE, lido, sessao.n, quando]]);
   guardar(chaveDasGaiolas(), gaiolas);
   empilhar({ u: rt.u, k: rt.k, f: "registrar_endereco", avisa: true, recusa: "O tempo real recusou um endereço. Avise o CD.",
     c: { p_link: rt.l, p_endereco: gaiolaE, p_lido: lido, p_pessoa: sessao.n, p_aparelho: aparelho(),
       p_registrado_em: new Date(quando).toISOString() } });
   guardar("orbiway:fila", fila);
-  const feito = `${gaiolaE} ${lido ? "guardada" : "marcada como vazia"}. Bipe a próxima.`;
-  gaiolaE = lidoE = "";
+  const codigo = lido.replace(/^[+-]/, "");
+  const feito = !lido ? `${gaiolaE} marcada como vazia. Bipe a próxima.`
+    : lido.startsWith("-") ? `${codigo} tirado de ${gaiolaE}.` : `${codigo} guardado em ${gaiolaE}. Bipe outro produto ou a próxima gaiola.`;
+  if (!lido) gaiolaE = "";  // com produto a tela fica na gaiola: ela costuma ter mais de um
+  lidoE = "";
   bip("ok");
   if (navigator.vibrate) navigator.vibrate(60);
   telaEnderecos(["certo", feito]);
