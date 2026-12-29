@@ -41,6 +41,7 @@ main{padding:16px 16px 10px}
 .abas{display:flex;gap:6px;background:#111;border:1px solid var(--li);border-radius:30px;padding:4px;margin-bottom:14px}
 .abas button{flex:1;border:0;background:none;cursor:pointer;border-radius:30px;padding:9px 4px;font:700 .84rem Inter,system-ui,sans-serif;color:var(--su)}
 .abas button.on{background:var(--am);color:#111}
+@media (max-width:420px){.abas{gap:2px}.abas button{font-size:.74rem;padding:9px 2px}}  /* quatro abas em tela estreita */
 .aviso{text-align:center;color:var(--su);font:600 1.3rem var(--titulo);letter-spacing:.04em;text-transform:uppercase;padding:48px 0}
 .kp{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .kp>div{position:relative;border-radius:16px;padding:12px 14px 12px 16px;background:linear-gradient(160deg,rgba(255,255,255,.08),rgba(255,255,255,.02));border:1px solid var(--li);overflow:hidden}
@@ -52,7 +53,7 @@ main{padding:16px 16px 10px}
 .kp .r:before{background:var(--vm)}.kp .r>b{color:#FF6B5E}
 .kp .l:before{background:var(--lj)}.kp .l>b{color:var(--lj)}
 .kp .p:before{background:#fff}
-.kp .an{display:flex;align-items:center;gap:12px}
+.kp .an{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .anel{--p:0;--c:#FFD400;width:62px;height:62px;flex:none;border-radius:50%;background:conic-gradient(var(--c) calc(var(--p)*1%),#1d1e23 0);display:grid;place-items:center;position:relative}
 .anel:before{content:"";position:absolute;inset:7px;border-radius:50%;background:#0d0d10}
 .kp .anel b{position:relative;font-size:1rem}
@@ -78,6 +79,7 @@ main{padding:16px 16px 10px}
 .selos{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .selos:empty{display:none}
 .selo{border-radius:8px;padding:3px 9px;font-size:.74rem;font-weight:800;letter-spacing:.03em}
+.sem{margin-top:12px;font-size:.8rem;color:var(--su)}
 .mot{display:flex;align-items:center;gap:6px;margin-top:4px;font-size:.82rem;color:var(--su)}
 .mot b{color:var(--tx);font-weight:700}
 .mot i{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:6px;background:#222;color:var(--am);font-style:normal;font-size:.62rem}
@@ -206,12 +208,18 @@ function contarCarga(linhas, total) {
     ...quemEstaNela(marcas) };
 }
 
+// 701 a 799 são os envios para as lojas (envios.py): têm aba própria e não somam como rota nem como carga do CD.
+const ehEnvio = (l) => l.rota >= 701 && l.rota <= 799;
+// A separação sobe como "Envio CG1" e o recebimento como "Envio CG1 · 28/12".
+const lojaDoEnvio = (l) => String(l.nome || "").replace(/^Envio /, "").replace(/ · \d\d\/\d\d$/, "");
+
 // O Orbiway registra um link a cada mudança do plano, então a nuvem guarda os rascunhos: na ZR a mesma zona aparece
 // com números diferentes e o mesmo número com zonas diferentes. A rota é a zona (Campina e link sem nome: o número);
 // entre os links dela vale o que tem conferência mais recente, porque é o que está nos celulares, e sem nenhuma, o
-// último gerado. Cada carga do recebimento é uma só.
+// último gerado. Cada carga do recebimento é uma só. No envio a loja entra na chave: dois PCs podem usar o mesmo número.
 function linksQueValem(links, ultimaConferencia) {
   const zona = (l) => {
+    if (ehEnvio(l)) return l.rota + "|" + lojaDoEnvio(l);
     if (l.origem === "recebimento") return l.link_id;
     if (l.origem !== "zr" || !l.nome) return "#" + l.rota;
     return String(l.nome).replace(/^Rota \d+ · /, "").trim().toUpperCase();
@@ -258,6 +266,25 @@ function emOrdem(cartoes) {
 }
 // fim de emOrdem
 
+// Um cartão por envio, juntando o link de separação e carregamento (sobe como campina) e o de recebimento na loja.
+// Ficam os de hoje em diante e os anteriores que ainda não fecharam: envio sai hoje e a loja pode receber amanhã.
+function cartoesDeEnvio(lista, linhas, hoje) {
+  const envios = new Map();
+  lista.forEach((l) => {
+    const loja = lojaDoEnvio(l), chave = [l.data_rota, l.rota, loja].join("|");
+    if (!envios.has(chave)) envios.set(chave, { rota: l.rota, data: l.data_rota, loja, sep: null, rec: null });
+    const envio = envios.get(chave);
+    if (l.origem === "recebimento") envio.rec = contarCarga(linhas.get(l.link_id) || [], l.total_volumes);
+    else envio.sep = contarRota(linhas.get(l.link_id) || [], l.total_volumes);
+  });
+  return emOrdem([...envios.values()].map((e) => {
+    const completa = e.rec ? e.rec.completa : e.sep.pronta;
+    return { ...e, nome: e.loja ? "Envio " + e.loja : "Envio " + e.rota, completa,
+      semAchar: e.sep ? e.sep.semAchar : 0, faltaram: e.rec ? e.rec.faltaram : 0 };
+  }).filter((e) => e.data >= hoje || !e.completa));
+}
+// fim de cartoesDeEnvio
+
 // Contagem do estoque: o nome do link é "<grupo> · parte N"; as partes do mesmo grupo e do mesmo dia viram uma contagem.
 function agruparContagens(linhas) {
   const diaDe = (quando) => new Date(quando).toLocaleDateString("en-CA", { timeZone: "America/Fortaleza" });
@@ -300,7 +327,7 @@ function el(tag, classe, texto) {
 
 let cfg = null, aba = "s", links = [], dia = "", lidoEm = 0, semConexao = false, desativado = false, rodando = false;
 let diaEscolhido = "";  // "" = automático (hoje ou a primeira data), "*" = todas
-let estoque = [], contagemEscolhida = "";
+let estoque = [], contagemEscolhida = "", envios = [];
 const linhasDoLink = new Map();
 
 async function lerHash() {
@@ -341,8 +368,7 @@ async function andamento(id) {
   }
 }
 
-// 701 a 799 são os envios para as lojas (envios.py): acompanhados na tela própria, não somam como rota nem como carga.
-const semEnvios = (lista) => lista.filter((l) => !(l.rota >= 701 && l.rota <= 799));
+const semEnvios = (lista) => lista.filter((l) => !ehEnvio(l));
 // fim de semEnvios
 
 async function atualizar() {
@@ -352,21 +378,24 @@ async function atualizar() {
     if (diaDeHoje() !== dia) {
       dia = diaDeHoje();
       links = [];
+      envios = [];
       linhasDoLink.clear();
       desativado = false;
     }
-    const todos = semEnvios(await chamar("resultados_do_dia", { p_chave: cfg.c }));
+    const recebidos = await chamar("resultados_do_dia", { p_chave: cfg.c });
+    const todos = semEnvios(recebidos), dosEnvios = recebidos.filter(ehEnvio);
     // No mesmo dia as rotas não somem sozinhas: lista que esvazia é chave trocada.
     desativado = !todos.length && (desativado || links.length > 0);
     // Escolher entre os rascunhos precisa saber onde já tem conferência: lê o andamento de todos antes.
-    for (let i = 0; i < todos.length; i += 4) {
-      await Promise.all(todos.slice(i, i + 4).map(async (l) => linhasDoLink.set(l.link_id, await andamento(l.link_id))));
+    for (let i = 0; i < recebidos.length; i += 4) {
+      await Promise.all(recebidos.slice(i, i + 4).map(async (l) => linhasDoLink.set(l.link_id, await andamento(l.link_id))));
     }
     const ultima = {};
-    todos.forEach((l) => {
+    recebidos.forEach((l) => {
       ultima[l.link_id] = (linhasDoLink.get(l.link_id) || []).reduce((m, c) => Math.max(m, Date.parse(c.conferido_em) || 0), 0);
     });
     links = linksQueValem(todos, ultima);
+    envios = linksQueValem(dosEnvios, ultima);
     estoque = await lerEstoque(estoque);
     lidoEm = Date.now();
     semConexao = false;
@@ -435,7 +464,7 @@ function numero(classe, valor, texto) {
   return caixa;
 }
 
-function barra(rec, c) {
+function barra(rec, c, naLoja) {
   const caixa = el("div", "bc"), trilho = el("div", "tr"), legenda = el("div", "leg");
   const parte = (classe, feitos) => {
     const no = el("i", classe);
@@ -449,8 +478,8 @@ function barra(rec, c) {
   };
   if (rec) {
     parte("c", c.conferidos);
-    trilho.append(el("span", "pct", porCento(c.conferidos, c.total) + "% conferido"));
-    item("lc", "Conferido", c.conferidos);
+    trilho.append(el("span", "pct", porCento(c.conferidos, c.total) + (naLoja ? "% recebido na loja" : "% conferido")));
+    item("lc", naLoja ? "Recebido na loja" : "Conferido", c.conferidos);
   } else {
     parte("s", c.separados);
     parte("c", c.carregados);
@@ -484,6 +513,34 @@ function cartao(rec, c) {
   return caixa;
 }
 
+function cartaoDoEnvio(c) {
+  const caixa = el("div", "rota" + (c.semAchar || c.faltaram ? " al" : c.completa ? " ok" : ""));
+  const topo = el("div", "t"), selos = el("div", "selos");
+  const quem = [c.sep && c.sep.pessoas, c.rec && c.rec.pessoas].filter(Boolean).join(" · ");
+  topo.append(el("b", "", c.nome), el("span", "", [`${c.data.slice(8, 10)}/${c.data.slice(5, 7)}`, "nº " + c.rota, quem]
+    .filter(Boolean).join(" · ")));
+  if (c.semAchar) selos.append(el("span", "selo vm", plural(c.semAchar, "NÃO ENCONTRADO", "NÃO ENCONTRADOS") + " NA SEPARAÇÃO"));
+  if (c.faltaram) selos.append(el("span", "selo vm", plural(c.faltaram, "FALTOU", "FALTARAM")));
+  if (c.rec && c.rec.avariados) selos.append(el("span", "selo lj", plural(c.rec.avariados, "AVARIADO", "AVARIADOS")));
+  caixa.append(topo, ...(c.sep ? [barra(false, c.sep)] : []),
+    c.rec ? barra(true, c.rec, true) : el("div", "sem", "Sem recebimento"), selos);
+  return caixa;
+}
+
+function desenharEnvios(corpo, lista) {
+  const separacao = lista.filter((c) => c.sep).map((c) => c.sep), loja = lista.filter((c) => c.rec).map((c) => c.rec);
+  const total = soma(separacao, "total"), numeros = el("div", "kp");
+  const faltaram = soma(lista, "faltaram");
+  numeros.append(anel("a", soma(separacao, "separados"), total, "Separado", "#FFD400"),
+    anel("v", soma(separacao, "carregados"), total, "Carregado", "#2FD27A"),
+    anel("p", soma(loja, "conferidos"), soma(loja, "total"), "Recebido", "#2FD27A"),
+    numero("r", faltaram, faltaram === 1 ? "faltou" : "faltaram"),
+    numero("p", `${lista.filter((c) => c.completa).length} de ${lista.length}`, "envios completos"));
+  const grade = el("div", "lista");
+  grade.append(...lista.map(cartaoDoEnvio));
+  corpo.append(numeros, el("div", "sec", "ENVIOS"), grade);
+}
+
 function cartoes(rec) {
   return emOrdem(links.filter((l) => (l.origem === "recebimento") === rec && linhasDoLink.has(l.link_id)).map((l) => ({
     rota: l.rota, data: l.data_rota, nome: nomeDoCartao(l), motorista: l.motorista || "",
@@ -501,7 +558,8 @@ function diaDoFiltro(datas, hoje) {
 
 function desenhar() {
   const contagens = agruparContagens(estoque);
-  if (aba === "e" && !contagens.length) aba = "s";
+  const dosEnvios = cartoesDeEnvio(envios, linhasDoLink, isoDoDia(new Date()));
+  if ((aba === "e" && !contagens.length) || (aba === "v" && !dosEnvios.length)) aba = "s";
   if (!contagens.some((c) => c.chave === contagemEscolhida)) contagemEscolhida = contagens.length ? contagens[0].chave : "";
   const todasRotas = cartoes(false), todasCargas = cartoes(true);
   const hojeIso = isoDoDia(new Date()), amanhaIso = isoDoDia(new Date(Date.now() + 864e5));
@@ -525,14 +583,15 @@ function desenhar() {
 
   const abas = document.getElementById("abas"), corpo = document.getElementById("corpo");
   abas.hidden = !cfg || desativado;
-  abas.replaceChildren(...[["s", "Separação e carregamento"], ["r", "Recebimento"], ...(contagens.length ? [["e", "Estoque"]] : [])].map(([id, nome]) => {
+  abas.replaceChildren(...[["s", "Separação e carregamento"], ["r", "Recebimento"],
+    ...(dosEnvios.length ? [["v", "Envios"]] : []), ...(contagens.length ? [["e", "Estoque"]] : [])].map(([id, nome]) => {
     const botao = el("button", aba === id ? "on" : "", nome);
     botao.type = "button";
     botao.onclick = () => { aba = id; desenhar(); };
     return botao;
   }));
   const dias = document.getElementById("dias");
-  dias.hidden = !cfg || desativado || !lidoEm || !datas.length;
+  dias.hidden = !cfg || desativado || !lidoEm || !datas.length || aba === "v";
   dias.replaceChildren(...[...datas, "*"].map((data) => {
     const [titulo, sub] = data === "*"
       ? ["Todas", aba === "r" ? plural(daAba.length, "carga", "cargas") : plural(daAba.length, "rota", "rotas")]
@@ -559,6 +618,7 @@ function desenhar() {
   // Antes da primeira resposta não dá para dizer que não tem rota.
   if (!lidoEm) return;
   if (aba === "e") return void desenharEstoque(corpo, contagens);
+  if (aba === "v") return void desenharEnvios(corpo, dosEnvios);
   const rec = aba === "r", lista = rec ? cargas : rotas;
   if (!lista.length) return void corpo.append(el("div", "aviso", rec ? "Nenhuma carga hoje" : "Nenhuma rota hoje"));
   const total = soma(lista, "total"), numeros = el("div", "kp");
