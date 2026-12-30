@@ -432,6 +432,12 @@
   .selos .selo.reentrega, .conjunto.inteira > .selos .selo.reentrega { background: #1F6FEB; border-color: #1F6FEB; color: #fff; }
   .selos .selo.assistencia, .conjunto.inteira > .selos .selo.assistencia { background: #7C3AED; border-color: #7C3AED; color: #fff; }
   .selos .selo.endereco, .conjunto.inteira > .selos .selo.endereco { background: #0F766E; border-color: #0F766E; color: #fff; }
+  .selos .selo.endereco.acabou, .conjunto.inteira > .selos .selo.endereco.acabou { background: transparent;
+    border: 1px dashed currentColor; color: inherit; font-weight: 400; }
+  .gaiolas { display: contents; }
+  .avisar-gaiola { min-height: 44px; padding: 0 14px; border: 1px solid rgba(255,255,255,.22); border-radius: 22px; background: none;
+    color: var(--suave); font-size: .84rem; cursor: pointer; }
+  .inteira .avisar-gaiola { border-color: #8f7d00; color: #3b3200; }
   .busca-campo { border-radius: 30px; background: var(--card); }
   .rc-camera { border-radius: 24px; }
   .rc-mira { border-radius: 18px; }
@@ -1693,9 +1699,53 @@ function selosDoCd(v) {
   if (origem) lista.push(el("span", "origem " + CORES_DA_ORIGEM[origem], origem));
   if (v.destaque & 2) lista.push(el("span", "selo amarelo", "Orç. " + v.orcamento));
   // Onde o produto está no estoque: só interessa a quem separa.
-  const gaiolas = sessao && sessao.pa === "S" && (rota.en || {})[v.codigo];
-  if (gaiolas) lista.push(el("span", "selo endereco", gaiolas.join(" · ")));
+  if (sessao && sessao.pa === "S" && (rota.en || {})[v.codigo]) lista.push(gaiolasDoProduto(v));
   return lista;
+}
+
+// "Acabou na J-07": só quem separa, com PIN e tempo real. O link leva em "el" o que foi lido em cada gaiola.
+const podeAvisarGaiola = () => Boolean(tempoReal() && exigePin() && sessao && sessao.pa === "S" && sessao.pin && !soAcompanha());
+// Com o "g": o número não muda quando o link é refeito, e o produto pode ter voltado para a gaiola.
+const chaveDoAcabou = () => `orbiway:acabou:${rota.id}:${rota.g || ""}`;
+const acabouNa = (codigo, gaiola) => ((lembrar(chaveDoAcabou()) || {})[codigo] || []).includes(gaiola);
+
+function avisarQueAcabou(v, gaiola) {
+  const rt = tempoReal();
+  const lidos = ((rota.el || {})[v.codigo] || {})[gaiola] || [];
+  if (!podeAvisarGaiola() || !lidos.length || acabouNa(v.codigo, gaiola)) return false;
+  if (!confirm(`Acabou o ${v.descricao} na gaiola ${gaiola}?`)) return false;
+  const quando = new Date(Math.round(agora() * 1000)).toISOString();
+  lidos.forEach((lido) => empilhar({ u: rt.u, k: rt.k, f: "registrar_endereco", avisa: true,
+    recusa: "A nuvem não aceitou o aviso da gaiola. Avise o CD.",
+    c: { p_link: rt.l, p_endereco: gaiola, p_lido: "-" + lido, p_pessoa: sessao.n, p_aparelho: aparelho(), p_registrado_em: quando } }));
+  guardar("orbiway:fila", fila);
+  const avisados = lembrar(chaveDoAcabou()) || {};
+  avisados[v.codigo] = [...(avisados[v.codigo] || []), gaiola];
+  guardar(chaveDoAcabou(), avisados);
+  pintarEstado();
+  enviarFila();
+  return true;
+}
+// fim de avisarQueAcabou
+
+function gaiolasDoProduto(v) {
+  const lugar = el("span", "gaiolas");
+  const lidos = (rota.el || {})[v.codigo];
+  if (!lidos || !podeAvisarGaiola()) {
+    lugar.append(el("span", "selo endereco", rota.en[v.codigo].join(" · ")));
+    return lugar;
+  }
+  lugar.dataset.produto = v.codigo;
+  rota.en[v.codigo].forEach((gaiola) => {
+    if (acabouNa(v.codigo, gaiola)) return lugar.append(el("span", "selo endereco acabou", `${gaiola} · acabou`));
+    lugar.append(el("span", "selo endereco", gaiola));
+    if (lidos[gaiola]) lugar.append(botao("avisar-gaiola", `Acabou na ${gaiola}`, () => {
+      if (!avisarQueAcabou(v, gaiola)) return;
+      // Só este pedaço: redesenhar a lista fecharia a câmera ou a confirmação de parada aberta em outra caixa.
+      document.querySelectorAll(".gaiolas").forEach((no) => { if (no.dataset.produto === v.codigo) no.replaceWith(gaiolasDoProduto(v)); });
+    }));
+  });
+  return lugar;
 }
 
 // Na busca vai o mesmo CD e origem do cartão da rota, sem repetir o orçamento que já está na linha de cima.
