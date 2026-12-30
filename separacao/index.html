@@ -1691,6 +1691,11 @@ const GRUPOS_DO_ENVIO = { VP: "VEM PEGAR", ES: "ESTOQUE" };
 const rotuloDoCd = (cd) => GRUPOS_DO_ENVIO[cd] || "CD " + String(cd).padStart(2, "0");
 // fim de rotuloDoCd
 
+// A gaiola é só do nosso estoque: a reserva e o que se coleta na loja são o mesmo código, mas outra mercadoria.
+// No envio para a loja o "cd" é VP ou ES, não número, e a mercadoria sempre sai daqui.
+const guardadoEmGaiola = (rota, cd) => (rota.o || {})[cd] === "ESTOQUE" || !/^\d+$/.test(cd);
+// fim de guardadoEmGaiola
+
 function selosDoCd(v) {
   const lista = [el("span", "selo" + (v.destaque & 1 ? " amarelo" : ""), rotuloDoCd(v.cd))];
   const avulso = seloDoAvulso(rota.av, v.parada);
@@ -1699,7 +1704,7 @@ function selosDoCd(v) {
   if (origem) lista.push(el("span", "origem " + CORES_DA_ORIGEM[origem], origem));
   if (v.destaque & 2) lista.push(el("span", "selo amarelo", "Orç. " + v.orcamento));
   // Onde o produto está no estoque: só interessa a quem separa.
-  if (sessao && sessao.pa === "S" && (rota.en || {})[v.codigo]) lista.push(gaiolasDoProduto(v));
+  if (sessao && sessao.pa === "S" && (rota.en || {})[v.codigo] && guardadoEmGaiola(rota, v.cd)) lista.push(gaiolasDoProduto(v));
   return lista;
 }
 
