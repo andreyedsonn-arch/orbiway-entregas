@@ -1031,6 +1031,7 @@ async function buscarAndamento() {
   if (rota.m === "G") return buscarEnderecos();
   const rt = tempoReal();
   if (!rt || !sessao || navigator.onLine === false || document.visibilityState === "hidden") return;
+  buscarGaiolas();
   const [status, texto] = await chamarNuvem(rt.u, rt.k, "andamento_da_rota", { p_link: rt.l });
   if (status !== 200) return;
   try {
@@ -1101,6 +1102,8 @@ function ligarTempoReal() {
   ids = rota.m === "E" || rota.m === "G" ? [] : idsDosVolumes(rota.p).concat(rota.m === "R" ? idsDoEcom(rota.e || []) : []);
   outros = {};
   sumidos = {};
+  gaiolasAgora = null;
+  gaiolasEm = 0;
   const rt = tempoReal();
   // O que sobrou na fila de outra rota é enviado mesmo que este link não tenha tempo real.
   enviarFila();
@@ -1716,7 +1719,7 @@ const acabouNa = (codigo, gaiola) => ((lembrar(chaveDoAcabou()) || {})[codigo] |
 
 function avisarQueAcabou(v, gaiola) {
   const rt = tempoReal();
-  const lidos = ((rota.el || {})[v.codigo] || {})[gaiola] || [];
+  const lidos = (gaiolasDe(v.codigo).find(([g]) => g === gaiola) || [])[1] || [];
   if (!podeAvisarGaiola() || !lidos.length || acabouNa(v.codigo, gaiola)) return false;
   if (!confirm(`Acabou o ${v.descricao} na gaiola ${gaiola}?`)) return false;
   const quando = new Date(Math.round(agora() * 1000)).toISOString();
@@ -1726,6 +1729,7 @@ function avisarQueAcabou(v, gaiola) {
   guardar("orbiway:fila", fila);
   const avisados = lembrar(chaveDoAcabou()) || {};
   avisados[v.codigo] = [...(avisados[v.codigo] || []), gaiola];
+  avisosDeGaiola += 1;
   guardar(chaveDoAcabou(), avisados);
   pintarEstado();
   enviarFila();
@@ -1733,23 +1737,59 @@ function avisarQueAcabou(v, gaiola) {
 }
 // fim de avisarQueAcabou
 
+// O link nasce com as gaiolas da hora em que foi gerado. Aqui vem o que está nelas agora: o que outro conferente
+// esvaziou some daqui também, e o que foi abastecido de novo volta. null = a nuvem ainda não respondeu, vale o do link.
+const ESPERA_DAS_GAIOLAS = 15000;
+let gaiolasAgora = null, gaiolasEm = 0, avisosDeGaiola = 0;
+
+const lidosDaRota = () => [...new Set(Object.values(rota.el || {}).flatMap((porGaiola) => Object.values(porGaiola).flat()))];
+
+// [[gaiola, lidos que estão nela]] do produto; lista vazia é gaiola em que ele acabou.
+function gaiolasDe(codigo) {
+  const doLink = (rota.el || {})[codigo];
+  if (!doLink) return rota.en[codigo].map((gaiola) => [gaiola, null]);
+  const doProduto = new Set(Object.values(doLink).flat());
+  const agoraNela = {};
+  (gaiolasAgora || []).forEach(([gaiola, lido]) => { if (doProduto.has(lido)) (agoraNela[gaiola] = agoraNela[gaiola] || []).push(lido); });
+  const lista = gaiolasAgora ? [...new Set([...rota.en[codigo], ...Object.keys(agoraNela).sort()])] : rota.en[codigo];
+  return lista.map((gaiola) => [gaiola, acabouNa(codigo, gaiola) ? [] : gaiolasAgora ? agoraNela[gaiola] || [] : doLink[gaiola] || null]);
+}
+
+async function buscarGaiolas() {
+  const rt = tempoReal();
+  const lidos = lidosDaRota();
+  if (!rt || !sessao || sessao.pa !== "S" || !lidos.length || Date.now() - gaiolasEm < ESPERA_DAS_GAIOLAS) return;
+  gaiolasEm = Date.now();
+  const avisosAntes = avisosDeGaiola;
+  const naFila = fila.some((item) => item.f === "registrar_endereco");
+  const [status, texto] = await chamarNuvem(rt.u, rt.k, "gaiolas_da_rota", { p_link: rt.l, p_lidos: lidos });
+  if (status !== 200 || rota.rt !== rt) return;
+  let linhas;
+  try { linhas = JSON.parse(texto); } catch (e) { return; }
+  if (!Array.isArray(linhas)) return;
+  gaiolasAgora = linhas.map((l) => [l.endereco, l.lido]);
+  // Só depois que o meu aviso chegou lá: antes disso a nuvem ainda diz que tem.
+  if (!naFila && avisosAntes === avisosDeGaiola) guardar(chaveDoAcabou(), {});
+  pintarGaiolas();
+}
+// fim de buscarGaiolas
+
+// Só este pedaço: redesenhar a lista fecharia a câmera ou a confirmação de parada aberta em outra caixa.
+const pintarGaiolas = () => document.querySelectorAll(".gaiolas").forEach((lugar) => lugar.pintar());
+
 function gaiolasDoProduto(v) {
   const lugar = el("span", "gaiolas");
-  const lidos = (rota.el || {})[v.codigo];
-  if (!lidos || !podeAvisarGaiola()) {
-    lugar.append(el("span", "selo endereco", rota.en[v.codigo].join(" · ")));
-    return lugar;
-  }
-  lugar.dataset.produto = v.codigo;
-  rota.en[v.codigo].forEach((gaiola) => {
-    if (acabouNa(v.codigo, gaiola)) return lugar.append(el("span", "selo endereco acabou", `${gaiola} · acabou`));
-    lugar.append(el("span", "selo endereco", gaiola));
-    if (lidos[gaiola]) lugar.append(botao("avisar-gaiola", `Acabou na ${gaiola}`, () => {
-      if (!avisarQueAcabou(v, gaiola)) return;
-      // Só este pedaço: redesenhar a lista fecharia a câmera ou a confirmação de parada aberta em outra caixa.
-      document.querySelectorAll(".gaiolas").forEach((no) => { if (no.dataset.produto === v.codigo) no.replaceWith(gaiolasDoProduto(v)); });
-    }));
-  });
+  lugar.pintar = () => {
+    lugar.replaceChildren();
+    gaiolasDe(v.codigo).forEach(([gaiola, lidos]) => {
+      if (lidos && !lidos.length) return lugar.append(el("span", "selo endereco acabou", `${gaiola} · acabou`));
+      lugar.append(el("span", "selo endereco", gaiola));
+      if (lidos && podeAvisarGaiola()) lugar.append(botao("avisar-gaiola", `Acabou na ${gaiola}`, () => {
+        if (avisarQueAcabou(v, gaiola)) pintarGaiolas();
+      }));
+    });
+  };
+  lugar.pintar();
   return lugar;
 }
 
