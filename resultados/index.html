@@ -88,6 +88,9 @@ main{padding:16px 16px 10px}
 .dias button{flex:none;cursor:pointer;text-align:left;border:1px solid var(--li);border-radius:14px;padding:8px 12px;font:400 .8rem/1.25 Inter,system-ui,sans-serif;color:var(--su);background:#0f1013}
 .dias button b{display:block;font:700 1rem var(--titulo);color:var(--tx);letter-spacing:.02em}
 .dias button.on{background:#1d1a06;border-color:var(--am);color:#e9d98a}.dias button.on b{color:var(--am)}
+.ruas{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.ruas button{display:flex;align-items:baseline;gap:7px;min-height:44px;cursor:pointer;border:1px solid var(--li);border-radius:12px;padding:9px 13px;background:#0f1013;color:var(--su);font:700 1rem var(--titulo)}
+.ruas button.tem b{color:var(--vd)}.ruas button.on{border-color:var(--am);background:#1d1a06}.ruas button.on span{color:var(--am)}
 .glv{border:1px solid var(--li);background:#0f1013;border-radius:18px;padding:14px 15px;margin-bottom:10px}
 .glv.tem{border-color:rgba(47,210,122,.7);background:#0b2015}
 .glv .t{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 10px}
@@ -337,6 +340,7 @@ function el(tag, classe, texto) {
 }
 
 let cfg = null, aba = "s", links = [], dia = "", lidoEm = 0, semConexao = false, desativado = false, rodando = false;
+let ruaAberta = "";  // fora do desenhar: a página se atualiza sozinha e a rua não pode fechar
 let diaEscolhido = "";  // "" = automático (hoje ou a primeira data), "*" = todas
 let gaiolas = [];
 const dias = document.getElementById("dias");  // guardado: na aba Estoque ele vai para dentro do corpo
@@ -461,6 +465,20 @@ function ruasDasGaiolas(linhas) {
   });
 }
 // fim de ruasDasGaiolas
+
+function botoesDasRuas(ruas) {
+  const linha = el("div", "ruas");
+  linha.append(...ruas.map((r) => {
+    const botao = el("button", (r.livres.length ? "tem" : "") + (r.rua === ruaAberta ? " on" : ""));
+    botao.type = "button";
+    botao.setAttribute("aria-expanded", String(r.rua === ruaAberta));
+    botao.setAttribute("aria-label", `Rua ${r.rua}: ${plural(r.livres.length, "livre", "livres")}`);
+    botao.append(el("span", "", r.rua), el("b", "", String(r.livres.length)));
+    botao.onclick = () => { ruaAberta = ruaAberta === r.rua ? "" : r.rua; desenhar(); };
+    return botao;
+  }));
+  return linha;
+}
 
 function cartaoDaRua(r) {
   const caixa = el("div", "glv" + (r.livres.length ? " tem" : "")), topo = el("div", "t");
@@ -679,7 +697,8 @@ function desenhar() {
   // Antes da primeira resposta não dá para dizer que não tem rota.
   if (!lidoEm) return;
   if (aba === "e") {
-    if (ruas.length) corpo.append(el("div", "sec", "GAIOLAS LIVRES"), ...ruas.map(cartaoDaRua));
+    if (ruas.length) corpo.append(el("div", "sec", "GAIOLAS LIVRES"), botoesDasRuas(ruas),
+      ...ruas.filter((r) => r.rua === ruaAberta).map(cartaoDaRua));
     if (ruas.length && contagens.length) corpo.append(el("div", "sec", "CONTAGEM"), dias);
     return void desenharEstoque(corpo, contagens);
   }

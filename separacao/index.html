@@ -1028,7 +1028,7 @@ async function enviarFila() {
 async function buscarAndamento() {
   if (ehRecebimento()) return buscarAndamentoRec();
   if (ehContagem()) return buscarAndamentoE();
-  if (rota.m === "G") return buscarEnderecos();
+  if (rota.m === "G") return Date.now() - enderecosEm < ESPERA_DOS_ENDERECOS ? undefined : buscarEnderecos();
   const rt = tempoReal();
   if (!rt || !sessao || navigator.onLine === false || document.visibilityState === "hidden") return;
   buscarGaiolas();
@@ -1707,7 +1707,8 @@ function selosDoCd(v) {
   if (origem) lista.push(el("span", "origem " + CORES_DA_ORIGEM[origem], origem));
   if (v.destaque & 2) lista.push(el("span", "selo amarelo", "Orç. " + v.orcamento));
   // Onde o produto está no estoque: só interessa a quem separa.
-  if (sessao && sessao.pa === "S" && (rota.en || {})[v.codigo] && guardadoEmGaiola(rota, v.cd)) lista.push(gaiolasDoProduto(v));
+  // Mesmo sem gaiola o lugar entra (vazio não aparece): ela pode ser cadastrada com a lista já aberta.
+  if (sessao && sessao.pa === "S" && guardadoEmGaiola(rota, v.cd)) lista.push(gaiolasDoProduto(v));
   return lista;
 }
 
@@ -1742,17 +1743,54 @@ function avisarQueAcabou(v, gaiola) {
 const ESPERA_DAS_GAIOLAS = 15000;
 let gaiolasAgora = null, gaiolasEm = 0, avisosDeGaiola = 0;
 
-const lidosDaRota = () => [...new Set(Object.values(rota.el || {}).flatMap((porGaiola) => Object.values(porGaiola).flat()))];
+// {código do produto: Set do que pode ter sido lido dele na gaiola}: o código, as barras do link e o que já vinha em
+// "el". O que o link liga a mais de um produto não vale para nenhum.
+function lidosPorProduto(rota) {
+  const produtos = new Map(), donos = new Map();
+  const ligar = (codigo, lido) => {
+    if (!produtos.has(codigo)) produtos.set(codigo, new Set());
+    produtos.get(codigo).add(lido);
+    donos.set(lido, (donos.get(lido) || new Set()).add(codigo));
+  };
+  Object.entries(rota.el || {}).forEach(([codigo, porGaiola]) => Object.values(porGaiola).flat().forEach((lido) => ligar(codigo, lido)));
+  (rota.p || []).forEach((parada) => parada[4].forEach((item) => { if (item[2]) ligar(item[2], item[2]); }));
+  // 20 letras é o que a tabela dos endereços aceita.
+  Object.entries(rota.b || {}).forEach(([codigo, porVolume]) => Object.values(porVolume).flat()
+    .forEach((lido) => { if (lido.length <= 20) ligar(codigo, lido); }));
+  produtos.forEach((lidos, codigo) => lidos.forEach((lido) => { if (lido !== codigo && donos.get(lido).size > 1) lidos.delete(lido); }));
+  return produtos;
+}
 
-// [[gaiola, lidos que estão nela]] do produto; lista vazia é gaiola em que ele acabou.
+let lidosGuardados = [null, null];  // [rota, resultado]: a lista pergunta uma vez por caixa
+function lidosDoProduto(codigo) {
+  if (lidosGuardados[0] !== rota) lidosGuardados = [rota, lidosPorProduto(rota)];
+  return lidosGuardados[1].get(codigo) || new Set();
+}
+
+// O que perguntar à nuvem: só do que sai do estoque, e só o que tem cara de código (texto digitado no lugar dele não sobe). As barras vão por último, que é o que pode ficar fora do limite.
+function lidosDaRota() {
+  const doEstoque = [...new Set((rota.p || []).flatMap((parada) => parada[4])
+    .filter((item) => item[2] && guardadoEmGaiola(rota, item[0])).map((item) => item[2]))];
+  const doLink = doEstoque.flatMap((codigo) => Object.values((rota.el || {})[codigo] || {}).flat()
+    .filter((lido) => lidosDoProduto(codigo).has(lido)));
+  return [...new Set([...doLink, ...doEstoque, ...doEstoque.flatMap((codigo) => [...lidosDoProduto(codigo)])])]
+    .filter((lido) => /^(?=.*\d)[A-Za-z0-9.-]{1,20}$/.test(lido)).slice(0, 1000);
+}
+
+// [[gaiola, lidos que estão nela]] do produto; lista vazia é gaiola em que ele acabou, null é não dá para saber.
 function gaiolasDe(codigo) {
-  const doLink = (rota.el || {})[codigo];
-  if (!doLink) return rota.en[codigo].map((gaiola) => [gaiola, null]);
-  const doProduto = new Set(Object.values(doLink).flat());
-  const agoraNela = {};
+  const doLink = (rota.el || {})[codigo], noLink = (rota.en || {})[codigo] || [];
+  if (!doLink && noLink.length) return noLink.map((gaiola) => [gaiola, null]);
+  const doProduto = lidosDoProduto(codigo), agoraNela = {};
   (gaiolasAgora || []).forEach(([gaiola, lido]) => { if (doProduto.has(lido)) (agoraNela[gaiola] = agoraNela[gaiola] || []).push(lido); });
-  const lista = gaiolasAgora ? [...new Set([...rota.en[codigo], ...Object.keys(agoraNela).sort()])] : rota.en[codigo];
-  return lista.map((gaiola) => [gaiola, acabouNa(codigo, gaiola) ? [] : gaiolasAgora ? agoraNela[gaiola] || [] : doLink[gaiola] || null]);
+  const lista = gaiolasAgora ? [...new Set([...noLink, ...Object.keys(agoraNela).sort()])] : noLink;
+  return lista.map((gaiola) => {
+    const eraDele = (doLink && doLink[gaiola] || []).filter((lido) => doProduto.has(lido));
+    if (acabouNa(codigo, gaiola)) return [gaiola, []];
+    if (gaiolasAgora && agoraNela[gaiola]) return [gaiola, agoraNela[gaiola]];
+    // Só foi lido ali um código que serve a dois produtos: a nuvem não foi perguntada, e "acabou" seria chute.
+    return [gaiola, !eraDele.length ? null : gaiolasAgora ? [] : eraDele];
+  });
 }
 
 async function buscarGaiolas() {
@@ -4567,7 +4605,7 @@ function resultadoDaContagem(it, q, abrir) {
 // ---------------------------------------------------------------------------
 // Endereçamento (link com m = "G"): bipa a gaiola e depois o produto. O CD traduz o que foi lido em produto.
 // ---------------------------------------------------------------------------
-let gaiolaE = "", lidoE = "", gaiolas = null;  // gaiolas: {endereço: [lido, pessoa, instante]}; null = nunca veio da nuvem
+let gaiolaE = "", lidoE = "", gaiolas = null;  // gaiolas: {endereço: [[lido, pessoa, instante]]}; null = nunca veio da nuvem
 const chaveDasGaiolas = () => `orbiway:end:${rota.id}`;
 
 // Etiqueta de unidade (o quadradinho "3001..."): é um número por caixa, nunca é código de produto.
@@ -4584,12 +4622,14 @@ function melhorNoEndereco(achados, ruas) {
 // fim de melhorNoEndereco
 
 // "J-07" de uma etiqueta (END-J-07) ou digitado; "" quando é etiqueta de fora das ruas; null quando não é gaiola.
+// ruas: [[rua, ímpares, pares]], ou [[rua, gaiolas de cada lado]] no link de antes da v4.77.
 function gaiolaLida(texto, ruas) {
   const limpo = String(texto).toUpperCase().replace(/\s+/g, "");
   const partes = limpo.match(/^(?:END-)?([A-Z]{1,3})-?(\d{1,3})$/);
   const rua = partes && ruas.find(([nome]) => nome === partes[1]);
   const numero = rua ? Number(partes[2]) : 0;
-  if (numero >= 1 && numero <= 2 * rua?.[1]) return `${rua[0]}-${String(numero).padStart(2, "0")}`;
+  const [, impares, pares = impares] = rua || [];
+  if (numero >= 1 && Math.ceil(numero / 2) <= (numero % 2 ? impares : pares)) return `${rua[0]}-${String(numero).padStart(2, "0")}`;
   return rua || limpo.startsWith("END-") ? "" : null;  // "J23" é gaiola que não existe, não código de produto
 }
 
@@ -4628,8 +4668,20 @@ function juntarGaiolas(atuais, daNuvem) {
 }
 // fim de juntarGaiolas
 
+// Até onde a nuvem já mandou e o dia em que mandou tudo. Vão na mesma chave das gaiolas: um nunca fica sem o outro.
+const ESPERA_DOS_ENDERECOS = 14500;  // o relógio bate de 5 em 5 segundos: meio segundo de folga para dar 15, e não 20
+let enderecosAte = "", enderecosDia = "", enderecosEm = 0, buscandoEnderecos = false;
+const guardarGaiolas = () => guardar(chaveDasGaiolas(), { g: gaiolas, ate: enderecosAte, dia: enderecosDia });
+function lembrarGaiolas() {
+  const guardado = lembrar(chaveDasGaiolas());
+  const novo = guardado && guardado.g !== undefined;  // o aparelho pode ter o formato antigo, só as gaiolas
+  gaiolas = novo ? guardado.g : guardado;
+  enderecosAte = (novo && guardado.ate) || "";
+  enderecosDia = (novo && guardado.dia) || "";
+}
+
 function iniciarEnderecos() {
-  gaiolas = lembrar(chaveDasGaiolas());
+  lembrarGaiolas();
   gaiolaE = lidoE = "";
   if (temCodigos() || navigator.mediaDevices) prepararLeitor().catch(() => {});
   telaNomeG();
@@ -4767,7 +4819,7 @@ function guardarNaGaiola(lido) {
   if (!rt || !gaiolaE) return;
   const quando = Math.round(agora() * 1000);
   gaiolas = juntarGaiolas(gaiolas, [[gaiolaE, lido, sessao.n, quando]]);
-  guardar(chaveDasGaiolas(), gaiolas);
+  guardarGaiolas();
   empilhar({ u: rt.u, k: rt.k, f: "registrar_endereco", avisa: true, recusa: "O tempo real recusou um endereço. Avise o CD.",
     c: { p_link: rt.l, p_endereco: gaiolaE, p_lido: lido, p_pessoa: sessao.n, p_aparelho: aparelho(),
       p_registrado_em: new Date(quando).toISOString() } });
@@ -4785,10 +4837,18 @@ function guardarNaGaiola(lido) {
 
 async function buscarEnderecos() {
   const rt = tempoReal();
-  if (!rt || !sessao || !sessao.pin || aguardandoPin || navigator.onLine === false
+  if (!rt || !sessao || !sessao.pin || aguardandoPin || buscandoEnderecos || navigator.onLine === false
       || document.visibilityState === "hidden") return;
+  enderecosEm = Date.now();
+  // Uma vez por dia vem tudo e o guardado é trocado: limpa o que tenha ficado para trás no aparelho.
+  const hoje = new Date().toDateString(), inicio = Math.round(agora() * 1000);
+  const desde = enderecosDia === hoje && Object.keys(gaiolas || {}).length ? enderecosAte : "";
+  const naFila = fila.filter((item) => item.f === "registrar_endereco")
+    .map(({ c }) => [c.p_endereco, c.p_lido, c.p_pessoa, Date.parse(c.p_registrado_em)]);
+  buscandoEnderecos = true;
   const [status, texto] = await chamarNuvem(rt.u, rt.k, "enderecos_do_link",
-    { p_link: rt.l, p_pessoa: sessao.n, p_pin: sessao.pin });
+    { p_link: rt.l, p_pessoa: sessao.n, p_pin: sessao.pin, ...(desde ? { p_desde: desde } : {}) });
+  buscandoEnderecos = false;
   if (status !== 200) return;
   let resposta = null;
   try { resposta = JSON.parse(texto); } catch (e) { return; }
@@ -4800,11 +4860,19 @@ async function buscarEnderecos() {
   }
   if (resposta.situacao !== "ok" || !Array.isArray(resposta.enderecos)) return;
   const antes = gaiolaE && textoDaGaiola();
-  gaiolas = juntarGaiolas(gaiolas, resposta.enderecos);
-  guardar(chaveDasGaiolas(), gaiolas);
+  if (resposta.ate && !desde) {
+    // O que foi bipado durante a busca pode já ter saído da fila e não estar na resposta.
+    const daqui = Object.entries(gaiolas || {}).flatMap(([endereco, guardado]) => registrosDe(guardado)
+      .filter((r) => r[2] >= inicio).map((r) => [endereco, ...r]));
+    gaiolas = juntarGaiolas({}, [...resposta.enderecos, ...naFila, ...daqui]);
+    enderecosDia = hoje;
+  } else gaiolas = juntarGaiolas(gaiolas, resposta.enderecos);
+  enderecosAte = resposta.ate || "";  // sem o SQL novo não vem: segue pedindo tudo
+  guardarGaiolas();
   // Só redesenha se o que está na tela mudou: senão apagaria o que a pessoa está digitando.
   if (gaiolaE && textoDaGaiola() !== antes && !document.querySelector(".camera")) telaEnderecos();
 }
+// fim de buscarEnderecos
 
 // Guarda a página no celular para ela abrir de novo sem internet.
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
