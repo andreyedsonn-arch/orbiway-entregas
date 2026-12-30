@@ -88,6 +88,17 @@ main{padding:16px 16px 10px}
 .dias button{flex:none;cursor:pointer;text-align:left;border:1px solid var(--li);border-radius:14px;padding:8px 12px;font:400 .8rem/1.25 Inter,system-ui,sans-serif;color:var(--su);background:#0f1013}
 .dias button b{display:block;font:700 1rem var(--titulo);color:var(--tx);letter-spacing:.02em}
 .dias button.on{background:#1d1a06;border-color:var(--am);color:#e9d98a}.dias button.on b{color:var(--am)}
+.glv{border:1px solid var(--li);background:#0f1013;border-radius:18px;padding:14px 15px;margin-bottom:10px}
+.glv.tem{border-color:rgba(47,210,122,.7);background:#0b2015}
+.glv .t{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 10px}
+.glv .t b{font:700 1.5rem/1.1 var(--titulo)}.glv.tem .t b{color:var(--vd)}
+.glv .t span,.glv small{color:var(--su);font-size:.8rem}
+.glv .pil{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.glv .pil span{background:var(--vd);color:#062814;border-radius:9px;padding:5px 12px;font-weight:800;font-size:.95rem}
+.glv .lado{display:flex;gap:4px;margin-top:4px}
+.glv .lado i{flex:1;min-width:0;max-width:44px;text-align:center;font-style:normal;font-size:.72rem;padding:7px 0;border-radius:6px;background:#1d1e23;color:var(--su)}
+.glv .lado i.v{background:var(--vd);color:#062814;font-weight:800}
+.glv small{display:block;margin-top:10px}
 .selo.vm{background:var(--vm);color:#fff}.selo.vd{background:var(--vd);color:#062814}.selo.lj{background:var(--lj);color:#2a1100}
 .fim{position:relative;margin:18px 0 0;border-radius:18px;background:linear-gradient(180deg,#1a1704,#0a0a0a);border:1px solid #3a3208;height:150px;overflow:hidden}
 .fim img{position:absolute;right:-6px;bottom:-14px;width:178px}
@@ -327,6 +338,8 @@ function el(tag, classe, texto) {
 
 let cfg = null, aba = "s", links = [], dia = "", lidoEm = 0, semConexao = false, desativado = false, rodando = false;
 let diaEscolhido = "";  // "" = automático (hoje ou a primeira data), "*" = todas
+let gaiolas = [];
+const dias = document.getElementById("dias");  // guardado: na aba Estoque ele vai para dentro do corpo
 let estoque = [], contagemEscolhida = "", envios = [];
 const linhasDoLink = new Map();
 
@@ -397,6 +410,7 @@ async function atualizar() {
     links = linksQueValem(todos, ultima);
     envios = linksQueValem(dosEnvios, ultima);
     estoque = await lerEstoque(estoque);
+    gaiolas = await lerGaiolas(gaiolas);
     lidoEm = Date.now();
     semConexao = false;
   } catch (e) {
@@ -419,6 +433,53 @@ async function lerEstoque(anterior) {
   } catch (e) {
     return anterior;
   }
+}
+
+// Igual ao estoque: sem o SQL aplicado, a página segue sem as gaiolas.
+async function lerGaiolas(anterior) {
+  try {
+    return await chamar("gaiolas_do_painel", { p_chave: cfg.c }, "?limit=1000");
+  } catch (e) {
+    return anterior;
+  }
+}
+
+// [{rua, livres: ["J-01"], lados: [[{n, livre}], ...], total, mudou}]. Só conta gaiola que alguém já registrou.
+function ruasDasGaiolas(linhas) {
+  const ruas = new Map();
+  for (const l of linhas) {
+    const achou = /^([A-Z]+)-(\d+)$/.exec(l.endereco);
+    if (!achou) continue;
+    if (!ruas.has(achou[1])) ruas.set(achou[1], []);
+    ruas.get(achou[1]).push({ n: Number(achou[2]), endereco: l.endereco, livre: l.livre === true, mudou: Date.parse(l.mudou_em) || 0 });
+  }
+  return [...ruas].sort(([a], [b]) => a.length - b.length || (a < b ? -1 : 1)).map(([rua, lista]) => {
+    lista.sort((a, b) => a.n - b.n);
+    return { rua, total: lista.length, livres: lista.filter((g) => g.livre).map((g) => g.endereco),
+      lados: [1, 0].map((resto) => lista.filter((g) => g.n % 2 === resto).map(({ n, livre }) => ({ n, livre }))),
+      mudou: Math.max(...lista.map((g) => g.mudou)) };
+  });
+}
+// fim de ruasDasGaiolas
+
+function cartaoDaRua(r) {
+  const caixa = el("div", "glv" + (r.livres.length ? " tem" : "")), topo = el("div", "t");
+  topo.append(el("b", "", r.livres.length ? plural(r.livres.length, "livre", "livres") : "Nenhuma livre"),
+    el("span", "", `Rua ${r.rua} · de ${plural(r.total, "gaiola", "gaiolas")}`));
+  caixa.append(topo);
+  if (r.livres.length) {
+    const pilulas = el("div", "pil");
+    pilulas.append(...r.livres.map((endereco) => el("span", "", endereco)));
+    caixa.append(pilulas);
+  }
+  for (const lado of r.lados.filter((l) => l.length)) {
+    const fila = el("div", "lado");
+    fila.append(...lado.map((g) => el("i", g.livre ? "v" : "", String(g.n))));
+    caixa.append(fila);
+  }
+  const quando = new Date(r.mudou).toLocaleDateString("pt-BR", { timeZone: FUSO, day: "2-digit", month: "2-digit" });
+  caixa.append(el("small", "", `Última mudança: ${quando} às ${horaDe(r.mudou)}`));
+  return caixa;
 }
 
 function cartaoDaParte(parte) {
@@ -557,9 +618,9 @@ function diaDoFiltro(datas, hoje) {
 }
 
 function desenhar() {
-  const contagens = agruparContagens(estoque);
+  const contagens = agruparContagens(estoque), ruas = ruasDasGaiolas(gaiolas), temEstoque = contagens.length || ruas.length;
   const dosEnvios = cartoesDeEnvio(envios, linhasDoLink, isoDoDia(new Date()));
-  if ((aba === "e" && !contagens.length) || (aba === "v" && !dosEnvios.length)) aba = "s";
+  if ((aba === "e" && !temEstoque) || (aba === "v" && !dosEnvios.length)) aba = "s";
   if (!contagens.some((c) => c.chave === contagemEscolhida)) contagemEscolhida = contagens.length ? contagens[0].chave : "";
   const todasRotas = cartoes(false), todasCargas = cartoes(true);
   const hojeIso = isoDoDia(new Date()), amanhaIso = isoDoDia(new Date(Date.now() + 864e5));
@@ -584,13 +645,13 @@ function desenhar() {
   const abas = document.getElementById("abas"), corpo = document.getElementById("corpo");
   abas.hidden = !cfg || desativado;
   abas.replaceChildren(...[["s", "Separação e carregamento"], ["r", "Recebimento"],
-    ...(dosEnvios.length ? [["v", "Envios"]] : []), ...(contagens.length ? [["e", "Estoque"]] : [])].map(([id, nome]) => {
+    ...(dosEnvios.length ? [["v", "Envios"]] : []), ...(temEstoque ? [["e", "Estoque"]] : [])].map(([id, nome]) => {
     const botao = el("button", aba === id ? "on" : "", nome);
     botao.type = "button";
     botao.onclick = () => { aba = id; desenhar(); };
     return botao;
   }));
-  const dias = document.getElementById("dias");
+  corpo.before(dias);
   dias.hidden = !cfg || desativado || !lidoEm || !datas.length || aba === "v";
   dias.replaceChildren(...[...datas, "*"].map((data) => {
     const [titulo, sub] = data === "*"
@@ -604,7 +665,7 @@ function desenhar() {
   }));
   corpo.replaceChildren();
   if (aba === "e") {
-    dias.hidden = !cfg || desativado || !lidoEm;
+    dias.hidden = !cfg || desativado || !lidoEm || !contagens.length;
     dias.replaceChildren(...contagens.map((c) => {
       const botao = el("button", c.chave === contagemEscolhida ? "on" : "");
       botao.type = "button";
@@ -617,7 +678,11 @@ function desenhar() {
   if (desativado) return void corpo.append(el("div", "aviso", "Link desativado"));
   // Antes da primeira resposta não dá para dizer que não tem rota.
   if (!lidoEm) return;
-  if (aba === "e") return void desenharEstoque(corpo, contagens);
+  if (aba === "e") {
+    if (ruas.length) corpo.append(el("div", "sec", "GAIOLAS LIVRES"), ...ruas.map(cartaoDaRua));
+    if (ruas.length && contagens.length) corpo.append(el("div", "sec", "CONTAGEM"), dias);
+    return void desenharEstoque(corpo, contagens);
+  }
   if (aba === "v") return void desenharEnvios(corpo, dosEnvios);
   const rec = aba === "r", lista = rec ? cargas : rotas;
   if (!lista.length) return void corpo.append(el("div", "aviso", rec ? "Nenhuma carga hoje" : "Nenhuma rota hoje"));
