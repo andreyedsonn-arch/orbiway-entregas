@@ -333,6 +333,18 @@
   .end-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid var(--linha); padding: 8px 0; margin-top: 8px; }
   .end-item span { display: block; color: var(--suave); font-size: .82rem; }
   .end-item .trocar { padding: 8px 4px; }
+  .abas.pulmao { display: grid; grid-template-columns: .85fr 1.45fr .75fr 1.15fr; gap: 6px; }
+  .abas.pulmao .aba { min-height: 46px; padding: 6px 2px; letter-spacing: 0; font-size: .74rem; }
+  .end-item .btn.descer { flex: none; width: auto; min-width: 92px; margin-top: 0; }
+  .end-caixa h2 { font-family: var(--titulo); color: var(--amarelo); font-size: 1.5rem; margin: 0; }
+  .end-caixa .meta { color: var(--suave); font-size: .86rem; }
+  .end-caixa .caixa + .retorno { margin-top: 12px; }
+  .sem-pulmao { color: #F7C7A0; margin-top: 8px; }
+  .niveis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 10px; }
+  .niveis .escolha { min-height: 48px; padding: 12px 4px; font-size: 1rem; }
+  .achado-pulmao { display: block; width: 100%; min-height: 56px; margin-top: 8px; padding: 10px 14px; text-align: left; cursor: pointer;
+    background: var(--card); color: var(--texto); border: 1px solid var(--linha); border-radius: 12px; font-size: 1rem; }
+  .achado-pulmao small { display: block; color: var(--suave); font-size: .82rem; margin-top: 3px; }
   .busca-res { background: var(--card); border: 1px solid var(--linha); border-left: 4px solid var(--amarelo);
     border-radius: 14px; padding: 10px 14px; margin-bottom: 10px; }
   .busca-res.f { border-left-color: var(--verde); }
@@ -619,6 +631,7 @@ const AVISOS_DA_NUVEM = {
   link_expirado: "Este link venceu: o tempo real parou. Envie o resultado pelo WhatsApp.",
   dados_invalidos: "O tempo real recusou uma conferência. Ela vai no resultado pelo WhatsApp.",
   limite_atingido: "O tempo real deste link está cheio. Envie o resultado pelo WhatsApp.",
+  sem_permissao: "Só quem cuida do pulmão pode mexer aqui.",
 };
 
 // O que fazer com o envio que está na frente da fila: sai (com ou sem aviso) ou espera a internet.
@@ -929,11 +942,11 @@ function aparelho() {
   return id;
 }
 
-async function chamarNuvem(endereco, chave, funcao, corpo, consulta) {
+async function chamarNuvem(endereco, chave, funcao, corpo, consulta, espera) {
   const cabecalhos = { apikey: chave, "Content-Type": "application/json" };
   if (chave.startsWith("eyJ")) cabecalhos.Authorization = "Bearer " + chave;
   const limite = new AbortController();
-  const cronometro = setTimeout(() => limite.abort(), 8000);
+  const cronometro = setTimeout(() => limite.abort(), espera || 8000);
   try {
     const resposta = await fetch(`${endereco}/rest/v1/rpc/${funcao}${consulta || ""}`,
       { method: "POST", headers: cabecalhos, body: JSON.stringify(corpo), signal: limite.signal });
@@ -1015,7 +1028,9 @@ async function enviarFila() {
         break;
       }
       // Leitura recusada (ou função ainda não criada no Supabase) não assusta ninguém: vai no resultado do WhatsApp.
-      if (decisao.aviso && (!item.f || item.avisa)) avisoDaNuvem = item.avisa ? item.recusa || AVISO_DA_CONTAGEM : decisao.aviso;
+      if (decisao.aviso && (!item.f || item.avisa)) {
+        avisoDaNuvem = item.avisa && decisao.aviso !== AVISOS_DA_NUVEM.sem_permissao ? item.recusa || AVISO_DA_CONTAGEM : decisao.aviso;
+      }
       fila.shift();
       guardar("orbiway:fila", fila);
     }
@@ -4668,22 +4683,147 @@ function juntarGaiolas(atuais, daNuvem) {
 }
 // fim de juntarGaiolas
 
+// ---------------------------------------------------------------------------
+// Pulmão: os três níveis em cima de cada gaiola do chão ("J-01-2" é o nível 2 da J-01). Só para quem a nuvem libera.
+// ---------------------------------------------------------------------------
+const ehPulmao = (endereco) => /-\d+-[1-3]$/.test(endereco);
+const chaoDe = (endereco) => (ehPulmao(endereco) ? endereco.slice(0, -2) : endereco);
+const nomeDoLugar = (endereco) => (ehPulmao(endereco) ? `${chaoDe(endereco)} nível ${endereco.slice(-1)}` : endereco);
+const soOChao = (todas) => Object.fromEntries(Object.entries(todas || {}).filter(([endereco]) => !ehPulmao(endereco)));
+
+// itens: [[código, descrição, [códigos de barras], 1 ou 0 se tem saldo]]. Barra de dois produtos fica "" e não vale.
+function montarCatalogo(versao, itens) {
+  const porCodigo = new Map(), porBarra = new Map(), porComeco = new Map();
+  const anotar = (mapa, barra, codigo) => mapa.set(barra, mapa.has(barra) && mapa.get(barra) !== codigo ? "" : codigo);
+  itens.forEach(([codigo, descricao, barras]) => {
+    porCodigo.set(codigo, descricao);
+    barras.forEach((barra) => {
+      anotar(porBarra, barra, codigo);
+      // etiqueta por volume é o EAN mais volume e total: o EAN sozinho também diz o produto
+      if (/^\d{17}$/.test(barra)) anotar(porComeco, barra.slice(0, 13), codigo);
+    });
+  });
+  const busca = itens.map(([codigo, descricao, , saldo]) => ({ codigo, descricao, saldo, texto: semAcento(descricao) }))
+    .sort((a, b) => b.saldo - a.saldo || (a.texto < b.texto ? -1 : a.texto > b.texto ? 1 : 0));
+  return { versao, porCodigo, porBarra, porComeco, busca };
+}
+
+// O código do produto de um código de barras ou código do armazém inteiro, ou "". Pedaço de código nunca vale.
+function produtoLido(cat, lido) {
+  if (!cat) return "";
+  const digitado = String(lido).trim().toUpperCase();
+  const codigo = /^\d{5}$/.test(digitado) ? "0" + digitado : digitado;
+  if (cat.porCodigo.has(codigo)) return codigo;
+  const formas = [normalizarCodigo(lido), limparCodigo(lido)].flatMap((f) => [f, "0" + f, ...(f.startsWith("0") ? [f.slice(1)] : [])]);
+  for (const forma of formas) if (cat.porBarra.has(forma)) return cat.porBarra.get(forma);
+  for (const forma of formas) {
+    if (/^\d{17}$/.test(forma) && cat.porBarra.get(forma.slice(0, 13))) return cat.porBarra.get(forma.slice(0, 13));
+    if (cat.porComeco.has(forma)) return cat.porComeco.get(forma);
+  }
+  return "";
+}
+
+// O que a lista não conhece vale pelo próprio código lido: igual com igual ainda casa.
+const produtoOuLido = (cat, lido) => produtoLido(cat, lido) || lido;
+const nomeDoProduto = (cat, produto) => (cat ? cat.porCodigo.get(produto) || "Produto fora da lista" : "Nome ainda não chegou");
+
+// Pedaços da descrição em qualquer ordem e sem acento, ou o código inteiro. A lista já está com quem tem saldo na frente.
+function procurarProduto(cat, texto) {
+  const pedacos = semAcento(texto).split(/\s+/).filter(Boolean);
+  if (!cat || !pedacos.length) return [];
+  const exato = produtoLido(cat, texto);
+  return cat.busca.filter((p) => p.codigo === exato || pedacos.every((pedaco) => p.texto.includes(pedaco)));
+}
+
+// [{produto, lidos, pessoa, quando}] de um lugar: o mesmo produto guardado por dois códigos é um só.
+function produtosDoLugar(todas, endereco, cat) {
+  const juntos = new Map();
+  conteudoDaGaiola(registrosDe((todas || {})[endereco])).forEach(([lido, pessoa, quando]) => {
+    const produto = produtoOuLido(cat, lido), ja = juntos.get(produto);
+    juntos.set(produto, { produto, lidos: [...(ja ? ja.lidos : []), lido], pessoa, quando });
+  });
+  return [...juntos.values()];
+}
+
+// {chao, pulmao}: onde o produto está, primeiro na mesma gaiola, depois na mesma rua, depois no resto.
+function ondeTem(todas, produto, cat, perto) {
+  const rua = (endereco) => endereco.split("-")[0];
+  const longe = (endereco) => (!perto ? 0 : chaoDe(endereco) === perto ? 0 : rua(endereco) === rua(perto) ? 1 : 2);
+  const lugares = Object.keys(todas || {}).filter((e) => produtosDoLugar(todas, e, cat).some((p) => p.produto === produto))
+    .sort((a, b) => longe(a) - longe(b) || (a < b ? -1 : 1));
+  return { chao: lugares.filter((e) => !ehPulmao(e)), pulmao: lugares.filter(ehPulmao) };
+}
+
+// Um cartão por produto e gaiola, com a hora do primeiro aviso. O que este celular já abasteceu sai antes de a nuvem saber.
+function juntarPedidos(pedidos, todas, cat) {
+  const cartoes = new Map();
+  pedidos.forEach(([endereco, lido, pessoa, quando]) => {
+    if (registrosDe((todas || {})[endereco]).some(([l, , q]) => l && !l.startsWith("-") && q > quando)) return;
+    const produto = produtoOuLido(cat, lido), chave = endereco + "|" + produto, ja = cartoes.get(chave);
+    if (!ja || quando < ja.quando) cartoes.set(chave, { endereco, produto, pessoa, quando });
+  });
+  return [...cartoes.values()].sort((a, b) => a.quando - b.quando);
+}
+
+// Primeiro põe no chão e depois tira de cima: se só um chegar, o produto aparece a mais, nunca some.
+const registrosDaDescida = (de, para, lidoNoChao, lidosEmCima, tudo) =>
+  [[para, "+" + lidoNoChao], ...(tudo ? lidosEmCima.map((lido) => [de, "-" + lido]) : [])];
+
+// Celular com o relógio atrasado não pode gravar antes do que já está lá: o "Acabou" ganharia do abastecimento.
+function horaDoRegistro(todas, pedidos, endereco, agoraMs) {
+  const horas = [...registrosDe((todas || {})[endereco]).map((r) => r[2]), ...pedidos.filter((p) => p[0] === endereco).map((p) => p[3])];
+  return Math.max(agoraMs, ...horas.map((h) => h + 1));
+}
+// fim das regras do pulmão
+
 // Até onde a nuvem já mandou e o dia em que mandou tudo. Vão na mesma chave das gaiolas: um nunca fica sem o outro.
 const ESPERA_DOS_ENDERECOS = 14500;  // o relógio bate de 5 em 5 segundos: meio segundo de folga para dar 15, e não 20
 let enderecosAte = "", enderecosDia = "", enderecosEm = 0, buscandoEnderecos = false;
-const guardarGaiolas = () => guardar(chaveDasGaiolas(), { g: gaiolas, ate: enderecosAte, dia: enderecosDia });
+let donoDasGaiolas = "", pulmaoLiberado = false, pedidosDoPulmao = [], abaDoPulmao = "chao";
+let catalogo = null, catalogoDe = null, buscandoCatalogo = false;  // catalogoDe: a entrada que já pediu a lista
+const guardarGaiolas = () => guardar(chaveDasGaiolas(), { g: gaiolas, ate: enderecosAte, dia: enderecosDia,
+  n: donoDasGaiolas, p: pulmaoLiberado, pd: pedidosDoPulmao });
 function lembrarGaiolas() {
   const guardado = lembrar(chaveDasGaiolas());
   const novo = guardado && guardado.g !== undefined;  // o aparelho pode ter o formato antigo, só as gaiolas
   gaiolas = novo ? guardado.g : guardado;
   enderecosAte = (novo && guardado.ate) || "";
   enderecosDia = (novo && guardado.dia) || "";
+  donoDasGaiolas = (novo && guardado.n) || "";
+  pulmaoLiberado = Boolean(novo && guardado.p);
+  pedidosDoPulmao = (novo && guardado.pd) || [];
+}
+
+// Outra pessoa no mesmo celular: o que está em cima some da tela até a nuvem dizer que ela pode ver, e vem tudo de novo.
+function assumirGaiolas(nome) {
+  if (donoDasGaiolas === nome) return;
+  donoDasGaiolas = nome;
+  pulmaoLiberado = false;
+  pedidosDoPulmao = [];
+  enderecosAte = enderecosDia = "";
+  gaiolas = gaiolas && soOChao(gaiolas);
+  guardarGaiolas();
 }
 
 function iniciarEnderecos() {
   lembrarGaiolas();
   gaiolaE = lidoE = "";
   if (temCodigos() || navigator.mediaDevices) prepararLeitor().catch(() => {});
+  telaNomeG();
+}
+
+function entrarNosEnderecos() {
+  zerarTelasDoPulmao();
+  assumirGaiolas(sessao.n);
+  if (pulmaoLiberado) lembrarCatalogo();  // sem sinal, a lista do aparelho já serve
+  telaEnderecos();
+  buscarEnderecos();
+}
+
+function trocarNoEnderecamento() {
+  sairDaSessao();
+  gaiolaE = lidoE = "";
+  zerarTelasDoPulmao();
   telaNomeG();
 }
 
@@ -4697,8 +4837,7 @@ function telaNomeG() {
     sessao = { pa: "G", pt: "", n: nome, pin, i: Math.floor(agora()), m: {}, x: [] };
     guardar("orbiway:nome", nome);
     salvar();
-    telaEnderecos();
-    buscarEnderecos();
+    entrarNosEnderecos();
   };
   if (!exigePin() || !tempoReal()) return app.append(el("div", "caixa vazia", "Este link não serve mais. Peça um novo ao CD."));
   const quem = el("div");
@@ -4707,8 +4846,7 @@ function telaNomeG() {
   sessaoSalvaValida().then((salva) => {
     if (!salva || salva.so || !document.querySelector(".nomes")) return;
     sessao = salva;
-    telaEnderecos();
-    buscarEnderecos();
+    entrarNosEnderecos();
   });
 }
 
@@ -4742,7 +4880,9 @@ function caixaDaGaiola() {
 }
 
 function telaEnderecos(aviso) {
+  if (abaDoPulmao !== "chao") return telaPulmao(aviso);
   cabecalho("Orbiway · Endereçamento", gaiolaE || "Bipe a gaiola", sessao.n);
+  pintarAbasDoPulmao();
   app.innerHTML = "";
   rodape.className = "rodape oculto";
   rodape.innerHTML = "";
@@ -4783,7 +4923,7 @@ function telaEnderecos(aviso) {
         if (quantos < 2 || confirm(`${gaiolaE} tem ${quantos} produtos. Marcar como vazia?`)) guardarNaGaiola("");
       }));
   }
-  caixa.append(botao("trocar", "Trocar de nome", () => { sairDaSessao(); gaiolaE = lidoE = ""; telaNomeG(); }), lugarDoEstado());
+  caixa.append(botao("trocar", "Trocar de nome", trocarNoEnderecamento), lugarDoEstado());
   app.append(caixa);
   pintarEstado();
 }
@@ -4791,6 +4931,7 @@ function telaEnderecos(aviso) {
 function lerNoEndereco(bruto, digitado) {
   if (!sessao) return;
   liberarSom();
+  if (abaDoPulmao !== "chao") return lerNoPulmao(bruto, digitado);
   const gaiola = gaiolaLida(digitado ? bruto : limparCodigo(bruto), rota.ru);
   const recusar = (texto) => { bip("erro"); telaEnderecos(["errado", texto]); };
   if (gaiola === "") return recusar("Esse endereço não existe nas ruas do estoque.");
@@ -4814,16 +4955,26 @@ function lerNoEndereco(bruto, digitado) {
   telaEnderecos();
 }
 
-function guardarNaGaiola(lido) {
+// [[endereço, lido]] no aparelho e na fila, na ordem em que vieram.
+function registrarEnderecos(registros) {
   const rt = tempoReal();
-  if (!rt || !gaiolaE) return;
-  const quando = Math.round(agora() * 1000);
-  gaiolas = juntarGaiolas(gaiolas, [[gaiolaE, lido, sessao.n, quando]]);
+  if (!rt) return;
+  registros.forEach(([endereco, lido]) => {
+    const quando = horaDoRegistro(gaiolas, pedidosDoPulmao, endereco, Math.round(agora() * 1000));
+    gaiolas = juntarGaiolas(gaiolas, [[endereco, lido, sessao.n, quando]]);
+    empilhar({ u: rt.u, k: rt.k, f: "registrar_endereco", avisa: true, recusa: "O tempo real recusou um endereço. Avise o CD.",
+      c: { p_link: rt.l, p_endereco: endereco, p_lido: lido, p_pessoa: sessao.n, p_aparelho: aparelho(),
+        p_registrado_em: new Date(quando).toISOString() } });
+  });
   guardarGaiolas();
-  empilhar({ u: rt.u, k: rt.k, f: "registrar_endereco", avisa: true, recusa: "O tempo real recusou um endereço. Avise o CD.",
-    c: { p_link: rt.l, p_endereco: gaiolaE, p_lido: lido, p_pessoa: sessao.n, p_aparelho: aparelho(),
-      p_registrado_em: new Date(quando).toISOString() } });
   guardar("orbiway:fila", fila);
+  enviarFila();
+}
+// fim de registrarEnderecos
+
+function guardarNaGaiola(lido) {
+  if (!tempoReal() || !gaiolaE) return;
+  registrarEnderecos([[gaiolaE, lido]]);
   const codigo = lido.replace(/^[+-]/, "");
   const feito = !lido ? `${gaiolaE} marcada como vazia. Bipe a próxima.`
     : lido.startsWith("-") ? `${codigo} tirado de ${gaiolaE}.` : `${codigo} guardado em ${gaiolaE}. Bipe outro produto ou a próxima gaiola.`;
@@ -4832,11 +4983,401 @@ function guardarNaGaiola(lido) {
   bip("ok");
   if (navigator.vibrate) navigator.vibrate(60);
   telaEnderecos(["certo", feito]);
-  enviarFila();
 }
 
+// ---------------------------------------------------------------------------
+// Telas do pulmão: Abastecer, Lupa, Guardar e a descida.
+// ---------------------------------------------------------------------------
+const ABAS_DO_PULMAO = [["chao", "Chão"], ["abastecer", "Abastecer"], ["lupa", "Lupa"], ["guardar", "Guardar"]];
+const POR_VEZ = 30;
+let guardando = {}, textoDaLupa = "", descida = null, atualizarPulmao = null;
+
+function zerarTelasDoPulmao() {
+  abaDoPulmao = "chao";
+  guardando = {};
+  textoDaLupa = "";
+  descida = atualizarPulmao = null;
+}
+
+function pintarAbasDoPulmao() {
+  const antigas = document.getElementById("abas-pulmao");
+  if (antigas) antigas.remove();
+  if (!pulmaoLiberado || !sessao || !sessao.pin) return;
+  const linha = el("div", "abas rec4 pulmao");
+  linha.id = "abas-pulmao";
+  const quantos = juntarPedidos(pedidosDoPulmao, gaiolas, catalogo).length;
+  ABAS_DO_PULMAO.forEach(([aba, nome]) => {
+    linha.append(botao("aba" + (aba === abaDoPulmao ? " aberta" : ""), aba === "abastecer" && quantos ? `${nome} (${quantos})` : nome, () => {
+      abaDoPulmao = aba;
+      descida = null;
+      if (aba !== "chao" && !catalogo) buscarCatalogo();
+      telaEnderecos();
+      window.scrollTo(0, 0);
+    }));
+  });
+  topo.append(linha);
+}
+
+function lembrarCatalogo() {
+  if (catalogo) return;
+  const guardado = lembrar("orbiway:catalogo");
+  if (guardado && Array.isArray(guardado.itens)) catalogo = montarCatalogo(guardado.versao, guardado.itens);
+}
+
+async function buscarCatalogo() {
+  const rt = tempoReal(), quem = sessao;
+  if (!rt || !quem || !quem.pin || !pulmaoLiberado || buscandoCatalogo || aguardandoPin) return;
+  catalogoDe = quem;
+  lembrarCatalogo();
+  buscandoCatalogo = true;
+  // A lista tem uns 700 KB: no sinal fraco do galpão os 8 segundos de sempre não bastam.
+  const [status, texto] = await chamarNuvem(rt.u, rt.k, "catalogo_do_link",
+    { p_link: rt.l, p_pessoa: quem.n, p_pin: quem.pin, p_versao: catalogo ? catalogo.versao : null }, "", 60000);
+  buscandoCatalogo = false;
+  if (sessao !== quem) return;
+  if (status !== 200) return catalogo || !atualizarPulmao ? undefined : atualizarPulmao();
+  let resposta = null;
+  try { resposta = JSON.parse(texto); } catch (e) { return; }
+  if (!resposta || resposta.situacao !== "ok" || !Array.isArray(resposta.itens)) return;
+  catalogo = montarCatalogo(resposta.versao, resposta.itens);
+  guardar("orbiway:catalogo", { versao: resposta.versao, itens: resposta.itens });
+  pintarAbasDoPulmao();
+  if (atualizarPulmao) atualizarPulmao();
+}
+
+function telaPulmao(aviso) {
+  const titulo = descida ? "Descer" : { abastecer: "Abastecer", lupa: "Lupa", guardar: guardando.gaiola || "Guardar no pulmão" }[abaDoPulmao];
+  cabecalho("Orbiway · Endereçamento", titulo, sessao.n);
+  pintarAbasDoPulmao();
+  app.innerHTML = "";
+  rodape.className = "rodape oculto";
+  rodape.innerHTML = "";
+  atualizarPulmao = null;
+  const caixa = el("div", "end-caixa");
+  if (aviso) caixa.append(el("div", "retorno " + aviso[0], aviso[1]));
+  if (descida) montarDescida(caixa);
+  else ({ abastecer: montarAbastecer, lupa: montarLupa, guardar: montarGuardar })[abaDoPulmao](caixa);
+  caixa.append(botao("trocar", "Trocar de nome", trocarNoEnderecamento), lugarDoEstado());
+  app.append(caixa);
+  pintarEstado();
+}
+
+function campoDoPulmao(dica, aoUsar) {
+  const campo = el("input", "campo");
+  campo.placeholder = dica;
+  campo.setAttribute("aria-label", dica);
+  campo.maxLength = 60;
+  campo.autocomplete = "off";
+  campo.addEventListener("keydown", (evento) => {
+    if (evento.key !== "Enter") return;
+    evento.preventDefault();
+    if (campo.value.trim()) aoUsar(campo.value.trim());
+  });
+  return campo;
+}
+
+const botaoDeLer = (texto) => (navigator.mediaDevices ? [botao("btn amarelo ler", texto, () => abrirCameraContagem(lerNoEndereco))] : []);
+const faltaALista = () => el("div", "caixa", buscandoCatalogo ? "Baixando a lista de produtos..."
+  : "A lista de produtos ainda não chegou: precisa de internet na primeira vez.");
+
+// Sem a lista, o chão pela barra e o pulmão pelo código não casam: não dá para dizer que não tem.
+const semPulmao = () => (catalogo ? el("div", "sem-pulmao", "Nenhum pulmão tem este produto.") : faltaALista());
+
+function linhaDoPulmao(titulo, detalhe, acao) {
+  const linha = el("div", "end-item"), texto = el("div");
+  texto.append(el("b", "", titulo), el("span", "", detalhe));
+  linha.append(texto);
+  if (acao) linha.append(acao);
+  return linha;
+}
+
+const botaoDescer = (de, produto, para) => botao("btn descer", "Descer", () => {
+  const chao = ondeTem(gaiolas, produto, catalogo).chao;
+  descida = { de, produto, para: para || (chao.length === 1 ? chao[0] : ""), lido: "", conferido: false };
+  telaEnderecos();
+  window.scrollTo(0, 0);
+});
+
+const detalheDoProduto = (p) => `cód. ${p.produto} · ${p.pessoa} · ${quandoNaGaiola(p.quando)}`;
+
+// Tudo que está em cima de uma gaiola, do nível 1 ao 3.
+function emCimaDaGaiola(gaiola, para) {
+  const caixa = el("div", "caixa");
+  caixa.append(el("b", "", `Em cima da ${gaiola}`));
+  [1, 2, 3].forEach((nivel) => {
+    const endereco = `${gaiola}-${nivel}`, dentro = produtosDoLugar(gaiolas, endereco, catalogo);
+    if (!dentro.length) caixa.append(linhaDoPulmao(`Nível ${nivel}`, (gaiolas || {})[endereco] ? "Vazio" : "Sem registro"));
+    dentro.forEach((p) => caixa.append(linhaDoPulmao(`Nível ${nivel} · ${nomeDoProduto(catalogo, p.produto)}`, detalheDoProduto(p),
+      botaoDescer(endereco, p.produto, para))));
+  });
+  return caixa;
+}
+
+const pulmoesComDescer = (lugares, produto, para) => lugares.map((endereco) => linhaDoPulmao(nomeDoLugar(endereco),
+  nomeDoProduto(catalogo, produto), botaoDescer(endereco, produto, para)));
+
+function montarAbastecer(caixa) {
+  const lista = el("div");
+  let mostrada = "";
+  atualizarPulmao = () => {
+    const pedidos = juntarPedidos(pedidosDoPulmao, gaiolas, catalogo);
+    const agoraNaTela = JSON.stringify([pedidos, pedidos.length && gaiolas, catalogo ? catalogo.versao : buscandoCatalogo]);
+    if (agoraNaTela === mostrada) return;
+    mostrada = agoraNaTela;
+    lista.innerHTML = "";
+    if (!pedidos.length) return lista.append(el("div", "caixa", "Nenhum pedido agora. Quando alguém avisar que acabou na gaiola, aparece aqui."));
+    pedidos.forEach(({ endereco, produto, pessoa, quando }) => {
+      const cartao = el("div", "caixa pedido");
+      cartao.append(el("h2", "", endereco), el("div", "nome", nomeDoProduto(catalogo, produto)),
+        el("div", "meta", `cód. ${produto} · ${pessoa} avisou ${quandoNaGaiola(quando)}`));
+      const { pulmao } = ondeTem(gaiolas, produto, catalogo, endereco);
+      if (pulmao.length) cartao.append(...pulmoesComDescer(pulmao, produto, endereco));
+      else cartao.append(semPulmao(), emCimaDaGaiola(endereco, endereco));
+      lista.append(cartao);
+    });
+  };
+  caixa.append(lista);
+  atualizarPulmao();
+}
+
+// Resultados da busca, 30 por vez.
+function listarProdutos(destino, achados, aoEscolher) {
+  let ate = 0;
+  const mais = botao("btn", "Mostrar mais", () => mostrar());
+  const mostrar = () => {
+    achados.slice(ate, ate + POR_VEZ).forEach((p) => {
+      const linha = botao("achado-pulmao", p.descricao, () => aoEscolher(p.codigo));
+      linha.append(el("small", "", `cód. ${p.codigo} · ${p.saldo ? "tem saldo" : "sem saldo"}`));
+      mais.before(linha);
+    });
+    ate += POR_VEZ;
+    if (ate >= achados.length) mais.remove();
+  };
+  destino.append(mais);
+  mostrar();
+}
+
+function montarLupa(caixa) {
+  const campo = campoDoPulmao("Produto, código ou gaiola", () => campo.blur());
+  campo.value = textoDaLupa;
+  const lista = el("div");
+  const abrir = (produto) => { textoDaLupa = campo.value = produto; atualizarPulmao(); window.scrollTo(0, 0); };
+  atualizarPulmao = () => {
+    const texto = textoDaLupa.trim();
+    lista.innerHTML = "";
+    if (texto.length < 2) return lista.append(el("div", "caixa", "Digite um pedaço do nome, o código do armazém ou a gaiola (J1)."));
+    const gaiola = gaiolaLida(texto, rota.ru);
+    if (gaiola) return mostrarGaiola(lista, gaiola);
+    const produto = produtoOuLido(catalogo, texto), lugares = ondeTem(gaiolas, produto, catalogo);
+    if (produtoLido(catalogo, texto) || lugares.chao.length || lugares.pulmao.length) return mostrarProduto(lista, produto, lugares);
+    if (!catalogo) return lista.append(faltaALista());
+    const achados = procurarProduto(catalogo, texto);
+    if (achados.length) return listarProdutos(lista, achados, abrir);
+    lista.append(el("div", "caixa", gaiola === "" ? "Esse endereço não existe nas ruas do estoque." : "Nenhum produto com isso."));
+  };
+  campo.addEventListener("input", () => { textoDaLupa = campo.value; atualizarPulmao(); });
+  caixa.append(campo, ...botaoDeLer("Ler produto ou gaiola"), lista);
+  atualizarPulmao();
+}
+
+function mostrarProduto(lista, produto, { chao, pulmao }) {
+  const caixa = el("div", "caixa");
+  caixa.append(el("b", "", nomeDoProduto(catalogo, produto)), el("div", "meta", `cód. ${produto}`),
+    linhaDoPulmao("No chão", chao.join(", ") || "Nenhuma gaiola"));
+  if (!pulmao.length) caixa.append(semPulmao());
+  caixa.append(...pulmoesComDescer(pulmao, produto));
+  lista.append(caixa);
+}
+
+function mostrarGaiola(lista, gaiola) {
+  const caixa = el("div", "caixa"), noChao = produtosDoLugar(gaiolas, gaiola, catalogo);
+  caixa.append(el("b", "", `No chão da ${gaiola}`));
+  if (!noChao.length) caixa.append(linhaDoPulmao((gaiolas || {})[gaiola] ? "Vazia" : "Sem registro", "Nenhum produto registrado no chão"));
+  lista.append(caixa);
+  noChao.forEach((p) => {
+    caixa.append(linhaDoPulmao(nomeDoProduto(catalogo, p.produto), detalheDoProduto(p)));
+    const { pulmao } = ondeTem(gaiolas, p.produto, catalogo, gaiola);
+    if (!pulmao.length) return caixa.append(semPulmao());
+    caixa.append(...pulmoesComDescer(pulmao, p.produto, gaiola));
+  });
+  lista.append(emCimaDaGaiola(gaiola));
+}
+
+const lugarGuardando = () => `${guardando.gaiola}-${guardando.nivel}`;
+
+function montarGuardar(caixa) {
+  const { gaiola, nivel, produto } = guardando;
+  if (!gaiola) {
+    const campo = campoDoPulmao("ou digite a gaiola, ex.: J1", (texto) => usarDigitado(texto));
+    return caixa.append(el("div", "caixa", "Bipe a etiqueta do chão da gaiola. O nível você escolhe depois."), ...botaoDeLer("Ler a gaiola"),
+      campo, botao("btn", "Usar o que digitei", () => { if (campo.value.trim()) usarDigitado(campo.value.trim()); }));
+  }
+  const niveis = el("div", "niveis");
+  [1, 2, 3].forEach((n) => {
+    const quantos = produtosDoLugar(gaiolas, `${gaiola}-${n}`, catalogo).length;
+    const bt = botao("escolha" + (n === nivel ? " marcada" : ""), `Nível ${n}`, () => { guardando = { gaiola, nivel: n }; telaEnderecos(); });
+    bt.append(el("small", "", quantos ? `${quantos} ${quantos === 1 ? "produto" : "produtos"}` : (gaiolas || {})[`${gaiola}-${n}`] ? "vazio" : "sem registro"));
+    niveis.append(bt);
+  });
+  caixa.append(el("div", "pergunta", nivel ? "O 1 é o mais perto do chão" : "Qual nível? O 1 é o mais perto do chão"), niveis);
+  if (nivel) montarNivel(caixa, produto);
+  caixa.append(botao("btn", "Outra gaiola", () => { guardando = {}; telaEnderecos(); }));
+}
+
+function montarNivel(caixa, produto) {
+  const lugar = lugarGuardando();
+  if (produto) {
+    const confirmar = el("div", "caixa");
+    confirmar.append(el("b", "", nomeDoProduto(catalogo, produto)), el("div", "meta", `cód. ${produto}`));
+    return caixa.append(confirmar, botao("btn verde", `Guardar em ${nomeDoLugar(lugar)}`, () => {
+      const { gaiola } = guardando;
+      registrarEnderecos([[lugar, "+" + produto]]);
+      guardando = { gaiola };
+      terminarNoPulmao(`${nomeDoProduto(catalogo, produto)} guardado em ${nomeDoLugar(lugar)}. Escolha o próximo nível.`);
+    }), botao("btn nao", "Não é esse", () => { delete guardando.produto; telaEnderecos(); }));
+  }
+  const dentro = produtosDoLugar(gaiolas, lugar, catalogo);
+  if (dentro.length) {
+    const jaTem = el("div", "caixa");
+    dentro.forEach((p) => jaTem.append(linhaDoPulmao(nomeDoProduto(catalogo, p.produto), detalheDoProduto(p)),
+      botao("btn nao", "Tirar deste nível", () => {
+        if (!confirm(`Tirar ${nomeDoProduto(catalogo, p.produto)} de ${nomeDoLugar(lugar)}?`)) return;
+        registrarEnderecos(p.lidos.map((lido) => [lugar, "-" + lido]));
+        terminarNoPulmao(`Produto tirado de ${nomeDoLugar(lugar)}.`);
+      })));
+    caixa.append(jaTem);
+  }
+  const lista = el("div"), campo = campoDoPulmao("Código ou pedaço do nome", (texto) => {
+    if (produtoLido(catalogo, texto) || !catalogo || /^END-/i.test(texto)) usarDigitado(texto); else campo.blur();
+  });
+  atualizarPulmao = () => {
+    lista.innerHTML = "";
+    if (!catalogo) return lista.append(faltaALista(), botao("btn", "Usar o código que digitei", () => { if (campo.value.trim()) usarDigitado(campo.value.trim()); }));
+    if (campo.value.trim().length < 2) return;
+    const achados = procurarProduto(catalogo, campo.value);
+    if (achados.length) listarProdutos(lista, achados, (codigo) => usarDigitado(codigo));
+    else lista.append(el("div", "caixa", "Nenhum produto com isso."));
+  };
+  campo.addEventListener("input", () => atualizarPulmao());
+  caixa.append(...botaoDeLer("Ler o produto"), campo, lista);
+  atualizarPulmao();
+}
+
+function montarDescida(caixa) {
+  const { de, produto, para, conferido, outro } = descida, chao = ondeTem(gaiolas, produto, catalogo).chao;
+  const origem = el("div", "caixa");
+  origem.append(el("div", "meta", `Sai de ${nomeDoLugar(de)}`), el("b", "", nomeDoProduto(catalogo, produto)), el("div", "meta", `cód. ${produto}`));
+  caixa.append(origem);
+  const voltar = botao("btn", "Voltar", () => { descida = null; telaEnderecos(); });
+  if (outro) {
+    const achado = el("div", "caixa");
+    achado.append(el("div", "meta", "Você bipou"), el("b", "", nomeDoProduto(catalogo, outro.produto)), el("div", "meta", `cód. ${outro.produto}`));
+    return caixa.append(achado, botao("btn amarelo", `É esse que está em ${nomeDoLugar(de)}`, corrigirNivel),
+      botao("btn nao", "Bipei errado", () => { delete descida.outro; telaEnderecos(); }), voltar);
+  }
+  if (conferido) caixa.append(el("div", "retorno certo", "Produto conferido."));
+  caixa.append(el("div", "pergunta", para ? `Vai para a gaiola ${para}` : "Para qual gaiola do chão?"));
+  const outras = chao.filter((g) => g !== para).slice(0, 6);
+  if (outras.length) {
+    const opcoes = el("div", "niveis");
+    outras.forEach((g) => opcoes.append(botao("escolha", g, () => { descida.para = g; telaEnderecos(); })));
+    caixa.append(opcoes);
+  }
+  if (conferido && para) {
+    caixa.append(botao("btn verde", "Desci tudo", () => terminarDescida(true)),
+      botao("btn amarelo", "Desci e ainda ficou em cima", () => terminarDescida(false)));
+  }
+  const dica = conferido ? "ou digite a gaiola, ex.: J1" : "ou digite o código do produto";
+  const campo = campoDoPulmao(dica, (texto) => usarDigitado(texto));
+  caixa.append(...botaoDeLer(conferido ? (para ? "Ler outra gaiola" : "Ler a gaiola") : "Bipar o produto para conferir"), campo,
+    botao("btn", "Usar o que digitei", () => { if (campo.value.trim()) usarDigitado(campo.value.trim()); }), voltar);
+}
+
+function terminarNoPulmao(texto) {
+  bip("ok");
+  if (navigator.vibrate) navigator.vibrate(60);
+  telaEnderecos(["certo", texto]);
+  window.scrollTo(0, 0);
+}
+
+const lidosNoNivel = (endereco, produto) => (produtosDoLugar(gaiolas, endereco, catalogo).find((p) => p.produto === produto) || { lidos: [] }).lidos;
+
+function terminarDescida(tudo) {
+  const { de, para, produto, lido } = descida;
+  registrarEnderecos(registrosDaDescida(de, para, lido || produto, lidosNoNivel(de, produto), tudo));
+  descida = null;
+  terminarNoPulmao(`${nomeDoProduto(catalogo, produto)} desceu para ${para}.${tudo ? "" : ` Ainda tem em ${nomeDoLugar(de)}.`}`);
+}
+
+// O cadastro dizia um produto e em cima está outro: sai o errado e entra o que foi bipado. O resto do nível fica.
+function corrigirNivel() {
+  const { de, produto, outro } = descida, chao = ondeTem(gaiolas, outro.produto, catalogo).chao;
+  registrarEnderecos([...lidosNoNivel(de, produto).map((lido) => [de, "-" + lido]), [de, "+" + outro.produto]]);
+  // a gaiola que pediu era do outro produto: só continua marcada se também tiver este
+  const para = chao.includes(descida.para) ? descida.para : chao.length === 1 ? chao[0] : "";
+  descida = { de, para, produto: outro.produto, lido: outro.lido, conferido: true };
+  terminarNoPulmao(`Cadastro de ${nomeDoLugar(de)} corrigido.`);
+}
+
+function lerNaDescida(bruto, digitado, gaiola) {
+  const recusar = (texto) => { bip("erro"); telaEnderecos(["errado", texto]); };
+  if (gaiola) {
+    descida.para = gaiola;
+    bip("ok");
+    return telaEnderecos();
+  }
+  const codigo = codigoDoAchado(bruto, !digitado), produto = produtoLido(catalogo, bruto) || codigo;
+  if (!codigo || ETIQUETA_DE_UNIDADE.test(codigo)) return recusar("Não deu para usar este código. Leia o código de barras ou digite o código do produto.");
+  // No chão fica a barra que foi bipada; o que foi digitado vai pelo código do produto.
+  const lido = produto !== codigo ? codigo : "";
+  if (produto !== descida.produto && !produtosDoLugar(gaiolas, descida.de, catalogo).some((p) => p.produto === produto)) {
+    if (!produtoLido(catalogo, bruto)) return recusar(`O código ${codigo} não está na lista de produtos. Digite o código do armazém, de 6 números.`);
+    descida.outro = { produto, lido };
+    bip("erro");
+    return telaEnderecos(["atencao", `Esse não é o produto cadastrado em ${nomeDoLugar(descida.de)}.`]);
+  }
+  Object.assign(descida, { produto, lido, conferido: true, outro: null });
+  bip("ok");
+  telaEnderecos();
+}
+
+// O leitor de bipar com o cursor no campo digita nele: mais de 6 caracteres passa pela limpeza da câmera.
+const usarDigitado = (texto) => lerNoPulmao(texto, texto.length <= 6);
+
+function lerNoPulmao(bruto, digitado) {
+  const recusar = (texto) => { bip("erro"); telaEnderecos(["errado", texto]); };
+  const gaiola = gaiolaLida(digitado ? bruto : limparCodigo(bruto), rota.ru);
+  // "A55" digitado pode ser modelo de produto: só etiqueta de verdade é recusada como endereço.
+  if (gaiola === "" && (/^END-/i.test(limparCodigo(bruto)) || abaDoPulmao !== "lupa")) return recusar("Esse endereço não existe nas ruas do estoque.");
+  if (descida) return lerNaDescida(bruto, digitado, gaiola);
+  if (abaDoPulmao !== "guardar") {
+    abaDoPulmao = "lupa";
+    textoDaLupa = gaiola || produtoLido(catalogo, bruto) || normalizarCodigo(bruto);
+    bip("ok");
+    return telaEnderecos();
+  }
+  if (gaiola) {
+    guardando = { gaiola };
+    bip("ok");
+    return telaEnderecos();
+  }
+  if (!guardando.gaiola) return recusar("Bipe a gaiola primeiro.");
+  if (!guardando.nivel) return recusar("Escolha o nível primeiro.");
+  const produto = produtoLido(catalogo, bruto) || (catalogo ? "" : codigoDoAchado(bruto, !digitado));
+  delete guardando.produto;
+  if (!produto || ETIQUETA_DE_UNIDADE.test(produto)) return recusar("Não reconheci este código. Procure pelo nome ou digite o código do armazém.");
+  if (lidosNoNivel(lugarGuardando(), produto).length) {
+    bip("erro");
+    return telaEnderecos(["atencao", `${nomeDoProduto(catalogo, produto)} já está em ${nomeDoLugar(lugarGuardando())}.`]);
+  }
+  guardando.produto = produto;
+  bip("ok");
+  telaEnderecos();
+}
+// fim das telas do pulmão
+
 async function buscarEnderecos() {
-  const rt = tempoReal();
+  const rt = tempoReal(), quem = sessao;
   if (!rt || !sessao || !sessao.pin || aguardandoPin || buscandoEnderecos || navigator.onLine === false
       || document.visibilityState === "hidden") return;
   enderecosEm = Date.now();
@@ -4849,6 +5390,8 @@ async function buscarEnderecos() {
   const [status, texto] = await chamarNuvem(rt.u, rt.k, "enderecos_do_link",
     { p_link: rt.l, p_pessoa: sessao.n, p_pin: sessao.pin, ...(desde ? { p_desde: desde } : {}) });
   buscandoEnderecos = false;
+  // Trocaram de pessoa durante a busca: a resposta é da outra e pode trazer o que esta não vê.
+  if (sessao !== quem || !sessao.pin) return buscarEnderecos();
   if (status !== 200) return;
   let resposta = null;
   try { resposta = JSON.parse(texto); } catch (e) { return; }
@@ -4859,7 +5402,15 @@ async function buscarEnderecos() {
     return pedirPinDeNovo(resposta.situacao);
   }
   if (resposta.situacao !== "ok" || !Array.isArray(resposta.enderecos)) return;
-  const antes = gaiolaE && textoDaGaiola();
+  const mudouOAcesso = Boolean(resposta.pulmao) !== pulmaoLiberado;
+  pulmaoLiberado = Boolean(resposta.pulmao);
+  pedidosDoPulmao = pulmaoLiberado && Array.isArray(resposta.pedidos) ? resposta.pedidos : [];
+  if (mudouOAcesso && desde) {
+    // Só veio o que mudou: quem ganhou o acesso agora precisa de tudo que está em cima.
+    enderecosAte = "";
+    return buscarEnderecos();
+  }
+  const antes = gaiolaE && textoDaGaiola(), tudoAntes = abaDoPulmao !== "chao" && JSON.stringify(gaiolas);
   if (resposta.ate && !desde) {
     // O que foi bipado durante a busca pode já ter saído da fila e não estar na resposta.
     const daqui = Object.entries(gaiolas || {}).flatMap(([endereco, guardado]) => registrosDe(guardado)
@@ -4867,8 +5418,17 @@ async function buscarEnderecos() {
     gaiolas = juntarGaiolas({}, [...resposta.enderecos, ...naFila, ...daqui]);
     enderecosDia = hoje;
   } else gaiolas = juntarGaiolas(gaiolas, resposta.enderecos);
+  if (!pulmaoLiberado) gaiolas = soOChao(gaiolas);
   enderecosAte = resposta.ate || "";  // sem o SQL novo não vem: segue pedindo tudo
   guardarGaiolas();
+  if (pulmaoLiberado && catalogoDe !== sessao) buscarCatalogo();
+  if (pulmaoLiberado || mudouOAcesso) pintarAbasDoPulmao();
+  if (abaDoPulmao !== "chao") {
+    if (!pulmaoLiberado) { zerarTelasDoPulmao(); return telaEnderecos(); }
+    // A descida e o Guardar esperam: só a lista muda, e nunca o que está sendo digitado.
+    if (atualizarPulmao && (abaDoPulmao === "abastecer" || JSON.stringify(gaiolas) !== tudoAntes)) atualizarPulmao();
+    return;
+  }
   // Só redesenha se o que está na tela mudou: senão apagaria o que a pessoa está digitando.
   if (gaiolaE && textoDaGaiola() !== antes && !document.querySelector(".camera")) telaEnderecos();
 }
