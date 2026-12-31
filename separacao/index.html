@@ -4634,16 +4634,21 @@ async function abrirCameraContagem(paraAchado) {
     return dizer("errado", "O leitor não carregou: precisa de internet na primeira vez. Feche a câmera e digite " + (rota.m === "G" ? "o código." : "a contagem."));
   }
   dizer("", "Procurando o código de barras…");
-  let lidoAntes = "";
+  let lidoAntes = "", vezes = 0;
   while (quadro.isConnected && !parada) {
     try {
       let achados = video.readyState >= 2 ? await leitor.detect(video) : [];
       if (rota.m === "G" && achados.length && !parada) {
         // A câmera às vezes inventa número que passa no dígito verificador: só vale o que ela ler igual duas vezes.
-        const valor = melhorNoEndereco(achados, rota.ru);
+        const valor = melhorNoEndereco(achados, rota.ru, catalogo);
         if (!valor) dizer("atencao", "Aponte para as barras, não para o quadradinho.");
-        achados = valor && valor === lidoAntes ? [{ rawValue: valor }] : [];
-        if (valor) lidoAntes = valor;
+        if (valor) {
+          vezes = valor === lidoAntes ? vezes + 1 : 1;
+          lidoAntes = valor;
+        }
+        const estranho = valor && foraDaLista(catalogo, valor, rota.ru);
+        if (estranho) dizer("atencao", "Esse código não está na lista de produtos. Segure firme nas barras…");
+        achados = valor && vezes >= (estranho ? VEZES_DO_ESTRANHO : 2) ? [{ rawValue: valor }] : [];
       }
       if (paraAchado && achados.length && !parada) {
         fechar();
@@ -4695,12 +4700,18 @@ const chaveDasGaiolas = () => `orbiway:end:${rota.id}`;
 // Etiqueta de unidade (o quadradinho "3001..."): é um número por caixa, nunca é código de produto.
 const ETIQUETA_DE_UNIDADE = /^3001\d{16}$/;
 
-// Das leituras de um quadro, a que vale no endereçamento, ou "". Só barras, e o EAN antes do número de série.
-function melhorNoEndereco(achados, ruas) {
+// A mesma leitura torta pode sair duas vezes seguidas ("897484512545" no lugar de "7897180512545"): o que a lista de
+// produtos não conhece precisa insistir mais. Sem a lista no aparelho, não dá para estranhar nada.
+const VEZES_DO_ESTRANHO = 8;
+const foraDaLista = (cat, bruto, ruas) => Boolean(cat) && gaiolaLida(limparCodigo(bruto), ruas) === null && !produtoLido(cat, bruto);
+
+// Das leituras de um quadro, a que vale no endereçamento, ou "". Só barras, o que está na lista de produtos primeiro,
+// e o EAN antes do número de série.
+function melhorNoEndereco(achados, ruas, cat) {
   const servem = achados.filter((a) => !["data_matrix", "qr_code"].includes(a.format)
     && !ETIQUETA_DE_UNIDADE.test(limparCodigo(a.rawValue))
     && (gaiolaLida(limparCodigo(a.rawValue), ruas) !== null || codigoDoAchado(a.rawValue, true)));
-  const melhor = servem.find((a) => /^(ean|upc)/.test(a.format)) || servem[0];
+  const melhor = (cat && servem.find((a) => !foraDaLista(cat, a.rawValue, ruas))) || servem.find((a) => /^(ean|upc)/.test(a.format)) || servem[0];
   return melhor ? melhor.rawValue : "";
 }
 // fim de melhorNoEndereco
@@ -4884,7 +4895,7 @@ function iniciarEnderecos() {
 function entrarNosEnderecos() {
   zerarTelasDoPulmao();
   assumirGaiolas(sessao.n);
-  if (pulmaoLiberado) lembrarCatalogo();  // sem sinal, a lista do aparelho já serve
+  lembrarCatalogo();  // sem sinal, a lista do aparelho já serve
   telaEnderecos();
   buscarEnderecos();
 }
@@ -4939,7 +4950,9 @@ function caixaDaGaiola() {
   caixa.append(el("b", "", dentro.length === 1 ? "1 produto aqui" : `${dentro.length} produtos aqui`));
   dentro.forEach(([lido, pessoa, quando]) => {
     const linha = el("div", "end-item"), texto = el("div");
-    texto.append(el("b", "", lido), el("span", "", `${pessoa} · ${quandoNaGaiola(quando)}`));
+    const produto = produtoLido(catalogo, lido);
+    texto.append(el("b", "", lido), produto ? el("span", "", nomeDoProduto(catalogo, produto)) : "",
+      el("span", "", `${pessoa} · ${quandoNaGaiola(quando)}`));
     linha.append(texto, botao("trocar", "tirar", () => {
       if (confirm(`Tirar ${lido} da gaiola ${gaiolaE}?`)) guardarNaGaiola("-" + lido);
     }));
@@ -4960,10 +4973,15 @@ function telaEnderecos(aviso) {
   if (gaiolaE) caixa.append(caixaDaGaiola());
   if (gaiolaE && lidoE) {
     const temOutros = dentroDaGaiola().length > 0;
+    const estranho = foraDaLista(catalogo, lidoE, rota.ru), produto = produtoLido(catalogo, lidoE);
+    const lido = el("div", "caixa", produto ? "" : "Lido: " + lidoE);
+    if (produto) lido.append(el("b", "", nomeDoProduto(catalogo, produto)), el("div", "meta", "Lido: " + lidoE));
     // sempre "+" mesmo com a gaiola parecendo vazia: outro celular sem sinal pode ter guardado nela
-    caixa.append(el("div", "caixa", "Lido: " + lidoE),
-      botao("btn verde", temOutros ? "Guardar junto" : `Guardar em ${gaiolaE}`, () => guardarNaGaiola("+" + lidoE)));
-    if (temOutros) {
+    // O estranho ainda pode entrar: produto novo chega antes de estar na lista.
+    caixa.append(lido, estranho ? botao("btn nao", "É esse mesmo, guardar assim", () => {
+      if (confirm(`${lidoE} não está na lista de produtos. Guardar em ${gaiolaE} mesmo assim?`)) guardarNaGaiola("+" + lidoE);
+    }) : botao("btn verde", temOutros ? "Guardar junto" : `Guardar em ${gaiolaE}`, () => guardarNaGaiola("+" + lidoE)));
+    if (temOutros && !estranho) {
       caixa.append(botao("btn", "Trocar tudo por este", () => {
         if (confirm(`Tirar tudo de ${gaiolaE} e deixar só ${lidoE}?`)) guardarNaGaiola(lidoE);
       }));
@@ -5020,6 +5038,9 @@ function lerNoEndereco(bruto, digitado) {
     return telaEnderecos(["atencao", `${codigo} já está na gaiola ${gaiolaE}.`]);
   }
   lidoE = codigo;
+  if (foraDaLista(catalogo, codigo, rota.ru)) {
+    return recusar(`${codigo} não está na lista de produtos. Bipe de novo ou digite o código do armazém.`);
+  }
   bip("ok");
   telaEnderecos();
 }
@@ -5095,7 +5116,7 @@ function lembrarCatalogo() {
 
 async function buscarCatalogo() {
   const rt = tempoReal(), quem = sessao;
-  if (!rt || !quem || !quem.pin || !pulmaoLiberado || buscandoCatalogo || aguardandoPin) return;
+  if (!rt || !quem || !quem.pin || buscandoCatalogo || aguardandoPin) return;
   catalogoDe = quem;
   lembrarCatalogo();
   buscandoCatalogo = true;
@@ -5490,7 +5511,7 @@ async function buscarEnderecos() {
   if (!pulmaoLiberado) gaiolas = soOChao(gaiolas);
   enderecosAte = resposta.ate || "";  // sem o SQL novo não vem: segue pedindo tudo
   guardarGaiolas();
-  if (pulmaoLiberado && catalogoDe !== sessao) buscarCatalogo();
+  if (catalogoDe !== sessao) buscarCatalogo();
   if (pulmaoLiberado || mudouOAcesso) pintarAbasDoPulmao();
   if (abaDoPulmao !== "chao") {
     if (!pulmaoLiberado) { zerarTelasDoPulmao(); return telaEnderecos(); }
