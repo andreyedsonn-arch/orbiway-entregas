@@ -340,6 +340,9 @@
   .end-caixa .meta { color: var(--suave); font-size: .86rem; }
   .end-caixa .caixa + .retorno { margin-top: 12px; }
   .sem-pulmao { color: #F7C7A0; margin-top: 8px; }
+  .avisos-linha { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 8px;
+    color: var(--suave); font-size: .86rem; }
+  .avisos-linha .escolha, .avisos-linha .retorno { flex-basis: 100%; padding-top: 12px; padding-bottom: 12px; }
   .niveis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 10px; }
   .niveis .escolha { min-height: 48px; padding: 12px 4px; font-size: 1rem; }
   .achado-pulmao { display: block; width: 100%; min-height: 56px; margin-top: 8px; padding: 10px 14px; text-align: left; cursor: pointer;
@@ -4887,6 +4890,7 @@ function assumirGaiolas(nome) {
 
 function iniciarEnderecos() {
   lembrarGaiolas();
+  lerPedidoDeAbrir();
   gaiolaE = lidoE = "";
   if (temCodigos() || navigator.mediaDevices) prepararLeitor().catch(() => {});
   telaNomeG();
@@ -4896,11 +4900,15 @@ function entrarNosEnderecos() {
   zerarTelasDoPulmao();
   assumirGaiolas(sessao.n);
   lembrarCatalogo();  // sem sinal, a lista do aparelho já serve
+  guardarNoCofre("orbiway:avisos-link", location.href, 0);  // para o toque na notificação; vez 0 não volta ao localStorage
+  pedidosVistos = null;
   telaEnderecos();
+  abrirEmAbastecer();
   buscarEnderecos();
 }
 
 function trocarNoEnderecamento() {
+  desligarAoTrocar();
   sairDaSessao();
   gaiolaE = lidoE = "";
   zerarTelasDoPulmao();
@@ -5059,6 +5067,7 @@ function registrarEnderecos(registros) {
   guardarGaiolas();
   guardar("orbiway:fila", fila);
   enviarFila();
+  registros.forEach(([endereco, lido]) => { if (lido && lido[0] !== "-" && !ehPulmao(endereco)) fecharAviso(endereco); });
 }
 // fim de registrarEnderecos
 
@@ -5226,7 +5235,7 @@ function montarAbastecer(caixa) {
       lista.append(cartao);
     });
   };
-  caixa.append(lista);
+  caixa.append(linhaDosAvisos(), lista);
   atualizarPulmao();
 }
 
@@ -5466,6 +5475,193 @@ function lerNoPulmao(bruto, digitado) {
 }
 // fim das telas do pulmão
 
+// ---------------------------------------------------------------------------
+// Avisos: notificação no celular de quem tem o pulmão quando uma gaiola acaba, é abastecida ou está demorando.
+// ---------------------------------------------------------------------------
+const CHAVE_DOS_AVISOS = "orbiway:avisos";
+const PAPEIS_DO_AVISO = { abastece: ["Eu abasteço", "com som", "Abasteço"], acompanha: ["Só acompanho", "som só na demora", "Só acompanho"],
+  hoje: ["Estou abastecendo hoje", "com som até o fim do dia", "Abasteço hoje"] };
+const AVISO_SEM_NUVEM = "Os avisos ainda não foram ligados na nuvem.";
+const AVISO_SEM_INTERNET = "Sem internet. Tente de novo.";
+const ESPERA_DO_AVISO = 20000;
+let avisoRenovadoEm = "", pedidosVistos = null, pedidoDeAbrir = false;
+
+const diaDeHoje = () => new Date().toDateString();
+const temPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const comPrazo = (promessa) => Promise.race([promessa, new Promise((_, falha) => setTimeout(() => falha(new Error("demorou")), ESPERA_DO_AVISO))]);
+
+// A escolha que vale neste celular, ou null se os avisos estão desligados para quem entrou.
+function avisosLigados() {
+  const escolha = lembrar(CHAVE_DOS_AVISOS);
+  if (!escolha || !sessao || escolha.n !== sessao.n || !temPush() || Notification.permission !== "granted") return null;
+  // "Hoje" vencido vira "Só acompanho": mandar de novo como hoje renovaria o papel todo dia.
+  return escolha.papel === "hoje" && escolha.dia !== diaDeHoje() ? { ...escolha, papel: "acompanha" } : escolha;
+}
+
+// "" quando a nuvem aceitou; senão o texto para a tela.
+function erroDoAviso(status, situacao) {
+  if (status === 404) return AVISO_SEM_NUVEM;
+  if (status !== 200) return AVISO_SEM_INTERNET;
+  if (situacao === "ok") return "";
+  // O quinto PIN errado trava a pessoa: não insiste, pede de novo.
+  if (situacao === "pin_invalido" || situacao === "travado") {
+    aguardandoPin = true;
+    pedirPinDeNovo(situacao);
+    return "Digite o PIN de novo.";
+  }
+  if (situacao === "sem_permissao") return "Só quem cuida do pulmão recebe estes avisos.";
+  if (situacao === "link_inexistente") return "Este link não vale mais. Peça um novo ao CD.";
+  return "A nuvem não aceitou os dados deste celular. Tente de novo.";
+}
+
+async function chamarAvisos(funcao, corpo) {
+  const rt = tempoReal(), quem = sessao;
+  const [status, texto] = await chamarNuvem(rt.u, rt.k, funcao, { p_link: rt.l, p_pessoa: quem.n, p_pin: quem.pin, ...corpo });
+  let resposta = null;
+  try { resposta = JSON.parse(texto); } catch (e) { /* sem corpo */ }
+  return [status, resposta];
+}
+
+function mesmaChave(guardada, nova) {
+  const antiga = new Uint8Array(guardada || 0);
+  return antiga.length === nova.length && antiga.every((byte, i) => byte === nova[i]);
+}
+
+async function enviarInscricao(papel) {
+  const [status, resposta] = await chamarAvisos("avisos_chave", {});
+  const recusa = erroDoAviso(status, resposta && resposta.situacao);
+  if (recusa) return recusa;
+  if (!resposta.chave) return AVISO_SEM_NUVEM;
+  try {
+    const registro = await comPrazo(navigator.serviceWorker.ready);
+    const chave = b64urlParaBytes(resposta.chave);
+    let inscricao = await registro.pushManager.getSubscription();
+    if (inscricao && !mesmaChave(inscricao.options.applicationServerKey, chave)) {
+      await inscricao.unsubscribe();
+      inscricao = null;
+    }
+    if (!inscricao) inscricao = await comPrazo(registro.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chave }));
+    const { endpoint, keys } = inscricao.toJSON();
+    const [gravou, situacao] = await chamarAvisos("avisos_do_aparelho", { p_aparelho: aparelho(), p_endpoint: endpoint,
+      p_p256dh: keys.p256dh, p_auth: keys.auth, p_abastece: papel !== "acompanha", p_so_hoje: papel === "hoje" });
+    return erroDoAviso(gravou, situacao);
+  } catch (e) {
+    return "O Chrome não conseguiu ligar os avisos. Confira a internet e tente de novo.";
+  }
+}
+
+// Chamada direto do toque: o Chrome só pergunta a permissão a partir dele, antes de qualquer espera.
+async function ligarAvisos(papel) {
+  if (!temPush()) return "Este celular não recebe avisos. Use o Chrome atualizado no Android.";
+  const quem = sessao;
+  const permissao = await Notification.requestPermission();
+  if (permissao === "denied") return "O Chrome está bloqueando os avisos desta página. Libere no cadeado, ao lado do endereço.";
+  if (permissao !== "granted") return "Toque em Permitir para receber os avisos.";
+  if (sessao !== quem) return "";
+  const erro = await enviarInscricao(papel);
+  if (!erro && sessao === quem) {
+    guardar(CHAVE_DOS_AVISOS, { n: quem.n, papel, dia: diaDeHoje() });
+    guardar("orbiway:avisos-enviado", diaDeHoje());
+  }
+  return erro;
+}
+
+const pedirParaDesligar = () => chamarAvisos("avisos_do_aparelho", { p_aparelho: aparelho(), p_endpoint: null });
+
+async function desligarAvisos() {
+  const [status, situacao] = await pedirParaDesligar();
+  const erro = erroDoAviso(status, situacao);
+  if (!erro) guardar(CHAVE_DOS_AVISOS, null);
+  return erro;
+}
+
+// Trocar de nome: o pedido sai com o PIN de quem está saindo. Se falhar, a troca segue.
+function desligarAoTrocar() {
+  if (!lembrar(CHAVE_DOS_AVISOS) || !tempoReal() || !sessao || !sessao.pin) return;
+  pedirParaDesligar();
+  guardar(CHAVE_DOS_AVISOS, null);
+}
+
+// Uma vez por dia manda de novo sem perguntar: o Chrome pode ter trocado o endereço da inscrição.
+async function renovarAvisos() {
+  const ligado = avisosLigados(), vez = sessao && `${diaDeHoje()} ${sessao.n}`;
+  if (!ligado || aguardandoPin || avisoRenovadoEm === vez || lembrar("orbiway:avisos-enviado") === diaDeHoje()) return;
+  avisoRenovadoEm = vez;
+  if (!(await enviarInscricao(ligado.papel))) guardar("orbiway:avisos-enviado", diaDeHoje());
+}
+
+function linhaDosAvisos() {
+  const linha = el("div", "avisos-linha");
+  const tentar = async (acao) => {
+    linha.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+    const erro = await acao();
+    mostrar(Boolean(erro), erro);
+  };
+  const mostrar = (escolhendo, erro) => {
+    linha.innerHTML = "";
+    const ligado = avisosLigados();
+    if (escolhendo) {
+      Object.entries(PAPEIS_DO_AVISO).forEach(([papel, [nome, detalhe]]) => {
+        const opcao = botao("escolha", nome, () => tentar(() => ligarAvisos(papel)));
+        opcao.append(el("small", "", detalhe));
+        linha.append(opcao);
+      });
+      if (ligado) linha.append(botao("escolha", "Desligar avisos", () => tentar(desligarAvisos)));
+      linha.append(botao("trocar", "voltar", () => mostrar(false)));
+    } else if (ligado) {
+      linha.append(el("span", "", `Avisos ligados · ${PAPEIS_DO_AVISO[ligado.papel][2]}`), botao("trocar", "mudar", () => mostrar(true)));
+    } else linha.append(botao("btn", "Ativar avisos neste celular", () => mostrar(true)));
+    if (erro) linha.append(el("div", "retorno errado", erro));
+  };
+  mostrar(false);
+  return linha;
+}
+
+// A notificação da gaiola sai deste celular quando entra produto nela: a nuvem não avisa quem abasteceu.
+function fecharAviso(gaiola) {
+  if (!("serviceWorker" in navigator)) return;
+  navigator.serviceWorker.ready.then((registro) => registro.getNotifications({ tag: "abastecer-" + gaiola }))
+    .then((abertas) => abertas.forEach((aviso) => aviso.close())).catch(() => {});
+}
+
+// Com os avisos desligados, a própria tela bipa o pedido que chegou. Com eles ligados tocaria em dobro.
+function avisarPedidoNovo() {
+  const chegaram = juntarPedidos(pedidosDoPulmao, gaiolas, catalogo).map((p) => `${p.endereco}|${p.quando}`);
+  const temNovo = pedidosVistos && chegaram.some((pedido) => !pedidosVistos.has(pedido));
+  pedidosVistos = new Set(chegaram);
+  if (!temNovo || avisosLigados()) return;
+  bip("ok");
+  if (navigator.vibrate) navigator.vibrate(200);
+}
+
+// Tocou na notificação: abre em Abastecer assim que a nuvem confirmar o acesso ao pulmão.
+function abrirEmAbastecer() {
+  if (!pedidoDeAbrir || !pulmaoLiberado || !sessao || !sessao.pin) return false;
+  pedidoDeAbrir = false;
+  abaDoPulmao = "abastecer";
+  descida = null;
+  if (!catalogo) buscarCatalogo();
+  telaEnderecos();
+  return true;
+}
+
+// O service worker grava a hora no cofre antes de abrir a página. Vale por 2 minutos, uma vez só.
+function lerPedidoDeAbrir() {
+  abrirCofre().then((banco) => {
+    if (!banco) return;
+    const tabela = banco.transaction("guardado", "readwrite").objectStore("guardado");
+    const leitura = tabela.get("orbiway:abrir");
+    leitura.onsuccess = () => {
+      if (!leitura.result) return;
+      tabela.delete("orbiway:abrir");
+      if (Date.now() - Number(leitura.result.texto) >= 120000) return;
+      pedidoDeAbrir = true;
+      abrirEmAbastecer();
+    };
+  }).catch(() => {});
+}
+// fim dos avisos
+
 async function buscarEnderecos() {
   const rt = tempoReal(), quem = sessao;
   if (!rt || !sessao || !sessao.pin || aguardandoPin || buscandoEnderecos || navigator.onLine === false
@@ -5513,6 +5709,11 @@ async function buscarEnderecos() {
   guardarGaiolas();
   if (catalogoDe !== sessao) buscarCatalogo();
   if (pulmaoLiberado || mudouOAcesso) pintarAbasDoPulmao();
+  if (pulmaoLiberado) {
+    avisarPedidoNovo();
+    renovarAvisos();
+    if (abrirEmAbastecer()) return;
+  }
   if (abaDoPulmao !== "chao") {
     if (!pulmaoLiberado) { zerarTelasDoPulmao(); return telaEnderecos(); }
     // A descida e o Guardar esperam: só a lista muda, e nunca o que está sendo digitado.
@@ -5527,6 +5728,10 @@ async function buscarEnderecos() {
 // Guarda a página no celular para ela abrir de novo sem internet.
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 window.addEventListener("hashchange", () => location.reload());
+if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (evento) => {
+  if (!evento.data || evento.data.abrir !== "abastecer" || !rota || rota.m !== "G") return;
+  lerPedidoDeAbrir();
+});
 
 (async () => {
   await recuperarDoCofre();
