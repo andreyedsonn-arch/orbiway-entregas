@@ -748,8 +748,65 @@ function botao(classe, texto, aoTocar) {
 }
 
 function guardar(chave, valor) {
-  try { localStorage.setItem(chave, JSON.stringify(valor)); } catch (e) { /* aba anônima: fica só na memória */ }
+  const vez = proximaVez();
+  try {
+    localStorage.setItem(chave, JSON.stringify(valor));
+    localStorage.setItem(CHAVE_DA_VEZ, String(vez));
+  } catch (e) { /* aba anônima: fica só na memória */ }
+  if (!SO_NO_LOCAL.test(chave)) guardarNoCofre(chave, valor, vez);
 }
+
+// O localStorage só vai para o disco depois de um tempo: quando o Android fecha o navegador para abrir o WhatsApp, a
+// entrada e as últimas marcas se perdem. O IndexedDB grava na hora, então tudo vai para os dois.
+const CHAVE_DA_VEZ = "orbiway:vez";
+const SO_NO_LOCAL = /^orbiway:(catalogo|end:)/;  // grandes, e a nuvem manda de novo
+const ESPERA_DO_COFRE = 1500;
+const vezGuardada = () => Number(lembrar(CHAVE_DA_VEZ)) || 0;
+let ultimaVez = 0, cofre = null;
+const proximaVez = () => (ultimaVez = Math.max(Date.now(), ultimaVez + 1, vezGuardada() + 1));
+
+function abrirCofre() {
+  return cofre || (cofre = new Promise((pronto) => {
+    try {
+      const pedido = indexedDB.open("orbiway", 1);
+      pedido.onupgradeneeded = () => pedido.result.createObjectStore("guardado");
+      pedido.onsuccess = () => pronto(pedido.result);
+      pedido.onerror = () => pronto(null);
+    } catch (e) { pronto(null); }
+  }));
+}
+
+function guardarNoCofre(chave, valor, vez) {
+  const texto = JSON.stringify(valor);  // agora: a sessão muda antes de o cofre abrir
+  abrirCofre().then((banco) => {
+    try { if (banco) banco.transaction("guardado", "readwrite").objectStore("guardado").put({ texto, vez }, chave); } catch (e) { /* fica o localStorage */ }
+  });
+}
+
+// Devolve ao localStorage o que ele perdeu. O navegador que travar no cofre não segura a página.
+function recuperarDoCofre() {
+  const ler = abrirCofre().then((banco) => banco && new Promise((pronto) => {
+    const ate = vezGuardada(), voltaram = [];
+    const cursor = banco.transaction("guardado").objectStore("guardado").openCursor();
+    cursor.onerror = () => pronto();
+    cursor.onsuccess = () => {
+      const achou = cursor.result;
+      if (achou) {
+        if (achou.value.vez > ate) voltaram.push([achou.key, achou.value]);
+        return achou.continue();
+      }
+      if (vezGuardada() === ate) {
+        try {
+          voltaram.forEach(([chave, { texto }]) => localStorage.setItem(chave, texto));
+          if (voltaram.length) localStorage.setItem(CHAVE_DA_VEZ, String(Math.max(...voltaram.map(([, g]) => g.vez))));
+        } catch (e) { /* sem espaço: segue com o que tem */ }
+      }
+      pronto();
+    };
+  })).catch(() => {});
+  return Promise.race([ler, new Promise((pronto) => setTimeout(pronto, ESPERA_DO_COFRE))]);
+}
+// fim do cofre
 
 function lembrar(chave) {
   try { return JSON.parse(localStorage.getItem(chave) || "null"); } catch (e) { return null; }
@@ -902,7 +959,9 @@ function iniciar(dados, codigo) {
   // Com PIN, quem já entrou volta direto; sem PIN passa pela entrada: no mesmo celular pode ser outra pessoa.
   if (exigePin()) {
     sessaoSalvaValida().then((salva) => {
-      if (salva) { sessao = salva; abaAberta = "a"; telaLista(); } else { sessao = null; telaEntrada(); }
+      if (salva) { sessao = salva; abaAberta = "a"; return telaLista(); }
+      sessao = null;
+      return entradaSalvaValida().then(telaEntrada);
     });
     return;
   }
@@ -1358,6 +1417,7 @@ function entrarSoAcompanhando(pa, pt) {
 // Sair para trocar de pessoa: o PIN sai do aparelho e a próxima entrada pede de novo.
 function sairDaSessao() {
   if (sessao) { delete sessao.pin; salvar(); }
+  guardar(chaveDaEntrada(), null);
   guardar(`orbiway:sep:${rota.id}:ultima`, null);
   return sessao;
 }
@@ -1371,6 +1431,13 @@ async function sessaoSalvaValida() {
   if (salva.so) return salva;
   if (!salva.pin || !salva.n) return null;
   return (await verificarPin(salva.n, salva.pin)) === "ok" ? salva : null;
+}
+
+// PIN aceito mas ainda sem tocar em Começar: fechou para responder alguém, volta com o que já tinha escolhido.
+const chaveDaEntrada = () => `orbiway:sep:${rota.id}:entrada`;
+async function entradaSalvaValida() {
+  const salva = lembrar(chaveDaEntrada());
+  return salva && salva.pin && (await verificarPin(salva.n, salva.pin)) === "ok" ? salva : null;
 }
 
 function faixaDeAcompanhar() {
@@ -1404,15 +1471,16 @@ function pedirPinDeNovo(motivo) {
 }
 // fim do bloco de PIN
 
-function telaEntrada() {
+function telaEntrada(salva) {
   naLista = false;
   const escolha = { pa: sessao && !sessao.so ? sessao.pa : "", pt: sessao ? sessao.pt : "", n: sessao && !sessao.so ? sessao.n : lembrar("orbiway:nome") || "",
                     ok: false, pin: "",
                     // Doca de outra rota não vem marcada: cada rota pede a escolha de novo.
-                    dk: (sessao && sessao.dk) || 0 };
+                    dk: (sessao && sessao.dk) || 0, ...salva };
   const docas = Math.min(30, Math.max(1, Number(rota.dk) || 10));
   if (escolha.dk > docas) escolha.dk = 0;
   const desenhar = () => {
+    if (escolha.ok) guardar(chaveDaEntrada(), escolha);
     cabecalho("Separação e carregamento", nomeDaRota(), `entrega ${dataCurta(rota.d)}`, true);
     app.innerHTML = "";
     rodape.className = "rodape";
@@ -1424,6 +1492,7 @@ function telaEntrada() {
       sessao = lembrar(chaveSessao(nova)) || { ...nova, i: Math.floor(agora()), m: {} };
       if (sessao.pa === "S") sessao.dk = escolha.dk;
       if (exigePin()) sessao.pin = escolha.pin;
+      guardar(chaveDaEntrada(), null);
       guardar("orbiway:nome", nome);
       salvar();
       abaAberta = "a";
@@ -1451,7 +1520,7 @@ function telaEntrada() {
       const quem = el("div");
       if (escolha.ok) {
         const linha = el("div", "nome-escolhido ok");
-        linha.append(el("b", "", `✓ ${escolha.n}`), botao("trocar", "trocar", () => { escolha.ok = false; escolha.n = ""; escolha.pin = ""; desenhar(); }));
+        linha.append(el("b", "", `✓ ${escolha.n}`), botao("trocar", "trocar", () => { escolha.ok = false; escolha.n = ""; escolha.pin = ""; guardar(chaveDaEntrada(), null); desenhar(); }));
         quem.append(linha);
       } else {
         escolherConferente(quem, (nome, pin) => { escolha.n = nome; escolha.pin = pin; escolha.ok = true; desenhar(); },
@@ -5439,6 +5508,8 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catc
 window.addEventListener("hashchange", () => location.reload());
 
 (async () => {
+  await recuperarDoCofre();
+  fila = lembrar("orbiway:fila") || [];  // a do cofre pode ter marca que ainda não foi para a nuvem
   try {
     iniciar(await abrir(codigoDaRota(location.hash)), "");
   } catch (erro) {
