@@ -102,6 +102,13 @@ main{padding:16px 16px 10px}
 .glv .lado i{flex:1;min-width:0;max-width:44px;text-align:center;font-style:normal;font-size:.72rem;padding:7px 0;border-radius:6px;background:#1d1e23;color:var(--su)}
 .glv .lado i.v{background:var(--vd);color:#062814;font-weight:800}
 .glv small{display:block;margin-top:10px}
+.glv.espera{border-color:var(--lj);background:#2a1605}.glv.espera .t b{color:var(--lj);font-size:1.2rem}
+.glv.espera .pil{margin-bottom:0}.glv.espera .pil span{background:#4a2a0c;color:#ffd9b0;font-size:.85rem}
+.niveis{display:grid;gap:4px;margin-top:12px;align-items:center;max-width:620px}
+.niveis span{font-size:.72rem;color:var(--su);white-space:nowrap}
+.niveis i,.leg-n i{border:1px dashed #4b4e58;border-radius:5px;min-width:0;height:26px;display:grid;place-items:center;font:700 .7rem Inter,system-ui,sans-serif;color:var(--su)}
+.niveis i.c,.leg-n i.c{background:#5b5e69;border:0;color:#fff}.niveis i.v,.leg-n i.v{background:var(--vd);border:0;color:#062814}
+.glv .leg-n{display:flex;flex-wrap:wrap;gap:4px 14px}.leg-n span{display:flex;align-items:center;gap:6px}.leg-n i{width:12px;height:12px}
 .selo.vm{background:var(--vm);color:#fff}.selo.vd{background:var(--vd);color:#062814}.selo.lj{background:var(--lj);color:#2a1100}
 .fim{position:relative;margin:18px 0 0;border-radius:18px;background:linear-gradient(180deg,#1a1704,#0a0a0a);border:1px solid #3a3208;height:150px;overflow:hidden}
 .fim img{position:absolute;right:-6px;bottom:-14px;width:178px}
@@ -342,7 +349,7 @@ function el(tag, classe, texto) {
 let cfg = null, aba = "s", links = [], dia = "", lidoEm = 0, semConexao = false, desativado = false, rodando = false;
 let ruaAberta = "";  // fora do desenhar: a página se atualiza sozinha e a rua não pode fechar
 let diaEscolhido = "";  // "" = automático (hoje ou a primeira data), "*" = todas
-let gaiolas = [];
+let gaiolas = [], pulmao = null;  // null: a nuvem ainda não tem o pulmao_no_painel.sql
 const dias = document.getElementById("dias");  // guardado: na aba Estoque ele vai para dentro do corpo
 let estoque = [], contagemEscolhida = "", envios = [];
 const linhasDoLink = new Map();
@@ -415,6 +422,8 @@ async function atualizar() {
     envios = linksQueValem(dosEnvios, ultima);
     estoque = await lerEstoque(estoque);
     gaiolas = await lerGaiolas(gaiolas);
+    // Com tudo cadastrado são mais de mil linhas: só vem para quem está com a aba Estoque aberta.
+    if (aba === "e") pulmao = await lerPulmao(pulmao);
     lidoEm = Date.now();
     semConexao = false;
   } catch (e) {
@@ -448,6 +457,20 @@ async function lerGaiolas(anterior) {
   }
 }
 
+// São três níveis por gaiola: passa das 1000 linhas que o Supabase manda por vez.
+async function lerPulmao(anterior) {
+  try {
+    const todas = [];
+    for (;;) {
+      const pagina = await chamar("pulmao_do_painel", { p_chave: cfg.c }, `?limit=1000&offset=${todas.length}`);
+      todas.push(...pagina);
+      if (pagina.length < 1000) return todas;
+    }
+  } catch (e) {
+    return anterior;
+  }
+}
+
 // [{rua, livres: ["J-01"], lados: [[{n, livre}], ...], total, mudou}]. Só conta gaiola que alguém já registrou.
 function ruasDasGaiolas(linhas) {
   const ruas = new Map();
@@ -464,7 +487,75 @@ function ruasDasGaiolas(linhas) {
       mudou: Math.max(...lista.map((g) => g.mudou)) };
   });
 }
+
+// Põe em cada rua que tem alguma coisa em cima a "grade": um lado por vez, [{n, casas: [nível 3, 2, 1, chão]}], cada casa
+// "tem", "vazio" ou "" (ninguém registrou). Rua que só tem registro em cima entra com total 0.
+function comPulmao(ruas, linhas) {
+  const niveis = new Map(), porRua = new Map(ruas.map((r) => [r.rua, r]));
+  for (const l of linhas || []) {
+    const achou = /^([A-Z]+)-(\d+)-([1-3])$/.exec(l.endereco);
+    if (!achou) continue;
+    const [, rua, n, nivel] = achou;
+    if (!niveis.has(rua)) niveis.set(rua, new Map());
+    const daRua = niveis.get(rua);
+    if (!daRua.has(Number(n))) daRua.set(Number(n), ["", "", ""]);
+    daRua.get(Number(n))[3 - nivel] = l.tem ? "tem" : "vazio";
+    if (!porRua.has(rua)) porRua.set(rua, { rua, total: 0, livres: [], lados: [[], []], mudou: 0 });
+  }
+  return [...porRua.values()].sort((a, b) => a.rua.length - b.rua.length || (a.rua < b.rua ? -1 : 1)).map((r) => {
+    const daRua = niveis.get(r.rua);
+    if (!daRua) return r;
+    const chao = new Map(r.lados.flat().map((g) => [g.n, g.livre ? "vazio" : "tem"]));
+    const numeros = [...new Set([...chao.keys(), ...daRua.keys()])].sort((a, b) => a - b);
+    return { ...r, grade: [1, 0].map((resto) => numeros.filter((n) => n % 2 === resto)
+      .map((n) => ({ n, casas: [...(daRua.get(n) || ["", "", ""]), chao.get(n) || ""] }))) };
+  });
+}
+
+// [[gaiola, desde quando]] do que acabou e ninguém abasteceu, quem espera há mais tempo primeiro.
+const esperandoAbastecer = (linhas) => (linhas || []).filter((l) => l.esperando_desde)
+  .map((l) => [l.endereco, Date.parse(l.esperando_desde)]).sort((a, b) => a[1] - b[1]);
 // fim de ruasDasGaiolas
+
+const diaEHora = (quando) => {
+  const dia = (q) => new Date(q).toLocaleDateString("pt-BR", { timeZone: FUSO, day: "2-digit", month: "2-digit" });
+  return (dia(quando) === dia(Date.now()) ? "" : dia(quando) + " ") + horaDe(quando);
+};
+
+function cartaoDaEspera(esperando) {
+  const caixa = el("div", "glv espera"), topo = el("div", "t"), pilulas = el("div", "pil");
+  topo.append(el("b", "", `${esperando.length} esperando abastecer`), el("span", "", "acabou desde"));
+  pilulas.append(...esperando.map(([endereco, quando]) => el("span", "", `${endereco} · ${diaEHora(quando)}`)));
+  caixa.append(topo, pilulas);
+  return caixa;
+}
+
+const CLASSE_DA_CASA = { tem: "c", vazio: "v" }, TEXTO_DA_CASA = { tem: "tem produto", vazio: "vazio", "": "sem registro" };
+
+function gradeDoLado(rua, lado) {
+  const grade = el("div", "niveis");
+  grade.style.gridTemplateColumns = `46px repeat(${lado.length}, minmax(0, 44px))`;
+  ["Nível 3", "Nível 2", "Nível 1", "Chão"].forEach((nome, linha) => {
+    grade.append(el("span", "", nome), ...lado.map(({ n, casas }) => {
+      const casa = el("i", CLASSE_DA_CASA[casas[linha]] || "", linha === 3 ? String(n) : "");
+      casa.title = `${rua}-${String(n).padStart(2, "0")} ${nome.toLowerCase()}: ${TEXTO_DA_CASA[casas[linha]]}`;
+      casa.setAttribute("role", "img");
+      casa.setAttribute("aria-label", casa.title);
+      return casa;
+    }));
+  });
+  return grade;
+}
+
+function legendaDosNiveis() {
+  const legenda = el("small", "leg-n");
+  legenda.append(...Object.entries(TEXTO_DA_CASA).map(([estado, texto]) => {
+    const item = el("span");
+    item.append(el("i", CLASSE_DA_CASA[estado] || ""), texto);
+    return item;
+  }));
+  return legenda;
+}
 
 function botoesDasRuas(ruas) {
   const linha = el("div", "ruas");
@@ -482,21 +573,23 @@ function botoesDasRuas(ruas) {
 
 function cartaoDaRua(r) {
   const caixa = el("div", "glv" + (r.livres.length ? " tem" : "")), topo = el("div", "t");
-  topo.append(el("b", "", r.livres.length ? plural(r.livres.length, "livre", "livres") : "Nenhuma livre"),
-    el("span", "", `Rua ${r.rua} · de ${plural(r.total, "gaiola", "gaiolas")}`));
+  topo.append(el("b", "", !r.total ? "Chão sem registro" : r.livres.length ? plural(r.livres.length, "livre", "livres") : "Nenhuma livre"),
+    el("span", "", `Rua ${r.rua}` + (r.total ? ` · de ${plural(r.total, "gaiola", "gaiolas")}` : "")));
   caixa.append(topo);
   if (r.livres.length) {
     const pilulas = el("div", "pil");
     pilulas.append(...r.livres.map((endereco) => el("span", "", endereco)));
     caixa.append(pilulas);
   }
-  for (const lado of r.lados.filter((l) => l.length)) {
+  if (r.grade) caixa.append(...r.grade.filter((l) => l.length).map((lado) => gradeDoLado(r.rua, lado)), legendaDosNiveis());
+  else for (const lado of r.lados.filter((l) => l.length)) {
     const fila = el("div", "lado");
     fila.append(...lado.map((g) => el("i", g.livre ? "v" : "", String(g.n))));
     caixa.append(fila);
   }
+  if (!r.total) return caixa;
   const quando = new Date(r.mudou).toLocaleDateString("pt-BR", { timeZone: FUSO, day: "2-digit", month: "2-digit" });
-  caixa.append(el("small", "", `Última mudança: ${quando} às ${horaDe(r.mudou)}`));
+  caixa.append(el("small", "", `Última mudança${r.grade ? " no chão" : ""}: ${quando} às ${horaDe(r.mudou)}`));
   return caixa;
 }
 
@@ -636,7 +729,7 @@ function diaDoFiltro(datas, hoje) {
 }
 
 function desenhar() {
-  const contagens = agruparContagens(estoque), ruas = ruasDasGaiolas(gaiolas), temEstoque = contagens.length || ruas.length;
+  const contagens = agruparContagens(estoque), ruas = comPulmao(ruasDasGaiolas(gaiolas), pulmao), temEstoque = contagens.length || ruas.length;
   const dosEnvios = cartoesDeEnvio(envios, linhasDoLink, isoDoDia(new Date()));
   if ((aba === "e" && !temEstoque) || (aba === "v" && !dosEnvios.length)) aba = "s";
   if (!contagens.some((c) => c.chave === contagemEscolhida)) contagemEscolhida = contagens.length ? contagens[0].chave : "";
@@ -666,7 +759,11 @@ function desenhar() {
     ...(dosEnvios.length ? [["v", "Envios"]] : []), ...(temEstoque ? [["e", "Estoque"]] : [])].map(([id, nome]) => {
     const botao = el("button", aba === id ? "on" : "", nome);
     botao.type = "button";
-    botao.onclick = () => { aba = id; desenhar(); };
+    botao.onclick = () => {
+      aba = id;
+      desenhar();
+      if (id === "e") lerPulmao(pulmao).then((linhas) => { pulmao = linhas; desenhar(); });
+    };
     return botao;
   }));
   corpo.before(dias);
@@ -697,6 +794,8 @@ function desenhar() {
   // Antes da primeira resposta não dá para dizer que não tem rota.
   if (!lidoEm) return;
   if (aba === "e") {
+    const esperando = esperandoAbastecer(pulmao);
+    if (esperando.length) corpo.append(el("div", "sec", "ABASTECER"), cartaoDaEspera(esperando));
     if (ruas.length) corpo.append(el("div", "sec", "GAIOLAS LIVRES"), botoesDasRuas(ruas),
       ...ruas.filter((r) => r.rua === ruaAberta).map(cartaoDaRua));
     if (ruas.length && contagens.length) corpo.append(el("div", "sec", "CONTAGEM"), dias);
