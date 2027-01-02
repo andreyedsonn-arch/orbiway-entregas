@@ -354,6 +354,7 @@ const dias = document.getElementById("dias");  // guardado: na aba Estoque ele v
 let estoque = [], contagemEscolhida = "", envios = [];
 const linhasDoLink = new Map();
 
+const NUVEM = "https://khtrqwkzkgctybxsydpx.supabase.co";
 async function lerHash() {
   const achou = /^#p\.([A-Za-z0-9_-]+)$/.exec(location.hash);
   if (!achou) throw new Error("hash");
@@ -361,8 +362,8 @@ async function lerHash() {
   const bytes = Uint8Array.from(atob(base + "=".repeat((4 - (base.length % 4)) % 4)), (c) => c.charCodeAt(0));
   const texto = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"))).text();
   const dados = JSON.parse(texto);
-  // Só endereço do Supabase: um link forjado não leva a chave para outro servidor.
-  if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(dados.u) || !dados.k || !dados.c) throw new Error("hash");
+  // Só a nossa nuvem: um link forjado não leva a chave para outro servidor.
+  if (dados.u !== NUVEM || !dados.k || !dados.c) throw new Error("hash");
   return dados;
 }
 

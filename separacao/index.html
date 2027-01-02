@@ -641,6 +641,9 @@ const AVISOS_DA_NUVEM = {
 // status 0 é falta de rede.
 function respostaDaNuvem(status, texto, situacao) {
   if (status === 0 || status === 408 || status === 429 || status >= 500) return { sai: false, aviso: "" };
+  // Chave ou permissão recusada: a marca espera o conserto. 404 é função que a nuvem não tem: as outras seguem.
+  if (status === 401 || status === 403) return { sai: false, aviso: "" };
+  if (status === 404) return { sai: false, aviso: "", pula: true };
   let resposta = "";
   try { resposta = JSON.parse(texto); } catch (e) { /* página de erro no lugar da resposta */ }
   if (status === 200 && resposta === "ok") return { sai: true, aviso: "" };
@@ -762,7 +765,7 @@ function guardar(chave, valor) {
 // O localStorage só vai para o disco depois de um tempo: quando o Android fecha o navegador para abrir o WhatsApp, a
 // entrada e as últimas marcas se perdem. O IndexedDB grava na hora, então tudo vai para os dois.
 const CHAVE_DA_VEZ = "orbiway:vez";
-const SO_NO_LOCAL = /^orbiway:(catalogo|end:)/;  // grandes, e a nuvem manda de novo
+const SO_NO_LOCAL = /^orbiway:(catalogo|end:|enviados)/;  // grandes, e a nuvem manda de novo
 const ESPERA_DO_COFRE = 1500;
 const vezGuardada = () => Number(lembrar(CHAVE_DA_VEZ)) || 0;
 let ultimaVez = 0, cofre = null;
@@ -788,8 +791,11 @@ function guardarNoCofre(chave, valor, vez) {
 
 // Devolve ao localStorage o que ele perdeu. O navegador que travar no cofre não segura a página.
 function recuperarDoCofre() {
+  // A vez é lida antes de abrir o banco: passado o prazo a página já grava, e a fila de antes pareceria velha.
+  const ate = vezGuardada();
+  let atrasado = false;
   const ler = abrirCofre().then((banco) => banco && new Promise((pronto) => {
-    const ate = vezGuardada(), voltaram = [];
+    const voltaram = [];
     const cursor = banco.transaction("guardado").objectStore("guardado").openCursor();
     cursor.onerror = () => pronto();
     cursor.onsuccess = () => {
@@ -798,7 +804,11 @@ function recuperarDoCofre() {
         if (achou.value.vez > ate) voltaram.push([achou.key, achou.value]);
         return achou.continue();
       }
-      if (vezGuardada() === ate) {
+      if (atrasado) {
+        // A sessão já aberta não muda: só a fila volta.
+        const daFila = voltaram.find(([chave]) => chave === "orbiway:fila");
+        if (daFila) juntarDoCofre(daFila[1].texto);
+      } else if (vezGuardada() === ate) {
         try {
           voltaram.forEach(([chave, { texto }]) => localStorage.setItem(chave, texto));
           if (voltaram.length) localStorage.setItem(CHAVE_DA_VEZ, String(Math.max(...voltaram.map(([, g]) => g.vez))));
@@ -807,7 +817,7 @@ function recuperarDoCofre() {
       pronto();
     };
   })).catch(() => {});
-  return Promise.race([ler, new Promise((pronto) => setTimeout(pronto, ESPERA_DO_COFRE))]);
+  return Promise.race([ler, new Promise((pronto) => setTimeout(() => { atrasado = true; pronto(); }, ESPERA_DO_COFRE))]);
 }
 // fim do cofre
 
@@ -984,15 +994,72 @@ const fraseDaOrdem = (rota, sessao, abas) => (rota.z !== "BREJO" && sessao.pa ==
 const PAPEL_NA_NUVEM = { S: "separacao", C: "carregamento" };
 const PARTE_NA_NUVEM = { LB: "linha_branca", EP: "moveis_demais", MO: "moveis_demais", "": "todos" };
 const conferentesDoLink = () => (rota && Array.isArray(rota.cf) ? rota.cf : []);
-const exigePin = () => conferentesDoLink().length > 0;
+const temLista = () => conferentesDoLink().length > 0;
+// Sem tempo real não há quem confira o PIN: a pessoa só escolhe o nome.
+const exigePin = () => temLista() && Boolean(tempoReal());
 const soAcompanha = () => Boolean(sessao && sessao.so);
 let ids = [], linhasDaNuvem = [], avisoDaNuvem = "", enviando = false, relogio = null;
 let fila = lembrar("orbiway:fila") || [];
 
-// Só endereço do Supabase: um link forjado não leva os nomes para outro servidor.
+// Só a nossa nuvem: um link forjado não leva o PIN digitado para outro servidor.
+const NUVEM = "https://khtrqwkzkgctybxsydpx.supabase.co";
 function tempoReal() {
   const rt = rota && rota.rt;
-  return rt && /^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(rt.u) && rt.k && rt.l ? rt : null;
+  return rt && rt.u === NUVEM && rt.k && rt.l ? rt : null;
+}
+
+// A fila é uma só para todas as abas: antes de pôr ou tirar, relê o guardado e junta pelo id.
+const VALIDADE_NA_FILA = 7 * 24 * 3600;
+const CHAVE_DOS_ENVIADOS = "orbiway:enviados", MAX_ENVIADOS = 500;
+const tirados = new Set();
+const idNovo = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
+function comId(item) {
+  if (!item.id) {
+    // Item de antes do id: sai do conteúdo, para duas abas (ou o cofre) darem o mesmo ao mesmo item.
+    const { p_pin, p_tentativas, ...marca } = item.c;
+    item.id = (item.f || "") + JSON.stringify(marca);
+    item.em = agora();
+  }
+  return item;
+}
+function mudarFila(mudanca) {
+  const guardada = lembrar("orbiway:fila");
+  let lista = fila.map(comId);
+  if (Array.isArray(guardada)) {
+    const ids = new Set(guardada.map((item) => comId(item).id)), enviados = new Set(lembrar(CHAVE_DOS_ENVIADOS));
+    // Sumiu do guardado: outra aba enviou, e deixou o id, ou gravou por cima no mesmo instante, e a marca volta.
+    const perdidos = lista.filter((item) => !ids.has(item.id) && !enviados.has(item.id));
+    lista = guardada.concat(perdidos);
+    if (perdidos.length) lista.sort((a, b) => a.em - b.em);
+  }
+  fila = lista.filter((item) => !tirados.has(item.id));
+  if (mudanca) mudanca(fila);
+  // Gravar uma fila vazia que nunca existiu apagaria a que o cofre ainda não devolveu.
+  if (fila.length || guardada) guardar("orbiway:fila", fila);
+}
+function conferirFila() {
+  const guardados = new Set((lembrar("orbiway:fila") || []).map((item) => item.id));
+  if (fila.some((item) => !guardados.has(item.id))) mudarFila();
+}
+const alterarNaFila = (id, mudanca) => mudarFila((lista) => {
+  const item = lista.find((i) => i.id === id);
+  if (item) mudanca(item);
+});
+function tirarDaFila(id) {
+  tirados.add(id);
+  guardar(CHAVE_DOS_ENVIADOS, [...(lembrar(CHAVE_DOS_ENVIADOS) || []), id].slice(-MAX_ENVIADOS));
+  mudarFila();
+}
+// Cofre que respondeu tarde: a fila dele entra na frente, sem repetir o que já está aqui.
+function juntarDoCofre(texto) {
+  let doCofre;
+  try { doCofre = JSON.parse(texto); } catch (e) { return; }
+  if (!Array.isArray(doCofre)) return;
+  mudarFila((lista) => {
+    const tem = new Set(lista.map((item) => item.id));
+    lista.unshift(...doCofre.map(comId).filter((item) => !tem.has(item.id) && !tirados.has(item.id)));
+  });
+  enviarFila();
 }
 
 function aparelho() {
@@ -1023,7 +1090,11 @@ async function chamarNuvem(endereco, chave, funcao, corpo, consulta, espera) {
 // Cada gravação leva o PIN de quem marcou, para a nuvem conferir. A fila guarda só até a nuvem aceitar.
 function empilhar(item) {
   if (exigePin() && sessao && sessao.pin) item.c.p_pin = sessao.pin;
-  fila.push(item);
+  item.id = idNovo();
+  item.em = agora();
+  pediuPin = false;
+  mudarFila((lista) => { lista.push(item); });
+  setTimeout(conferirFila, 300);  // outra aba pode ter gravado por cima neste instante
 }
 
 // sessao.m: [situação, segundos, confirmada, pelo código (1 lido, 2 digitado), volume escolhido à mão].
@@ -1040,7 +1111,6 @@ function enfileirar(v, situacao, segundos) {
     p_parte: PARTE_NA_NUVEM[sessao.pt || ""], p_pessoa: sessao.n, p_aparelho: aparelho(), p_situacao: situacao,
     p_tentativas: 0, p_conferido_em: quando, p_doca: sessao.pa === "S" && sessao.dk ? sessao.dk : null,
     ...(situacao === "desfeito" ? {} : { p_como: comoFoiMarcada(sessao.m[v.indice]) }) } });
-  guardar("orbiway:fila", fila);
   pintarEstado();
   enviarFila();
 }
@@ -1063,39 +1133,84 @@ function guardarLeitura(v, codigo, formato, vistos) {
       p_codigo: codigo.slice(0, 60), p_formato: String(formato || "").slice(0, 20), p_pessoa: sessao.n,
       p_aparelho: aparelho(), p_papel: PAPEL_NA_NUVEM[sessao.pa],
       p_lido_em: new Date(Math.round((sessao.i + segundos) * 1000)).toISOString() } });
-    guardar("orbiway:fila", fila);
     enviarFila();
   }
   return true;
 }
 
-// Um envio de cada vez e na ordem: o desfazer nunca passa na frente da marca.
-let aguardandoPin = false;
+// Um envio de cada vez e, para cada pessoa, na ordem: o desfazer nunca passa na frente da marca.
+let aguardandoPin = false, pediuPin = false;
+const mesmaPessoa = (a, b) => chaveDoNome(a) === chaveDoNome(b);
+function perguntarPin(motivo) {
+  pediuPin = aguardandoPin = true;
+  pedirPinDeNovo(motivo);
+}
+
+// Saem sem ir: o que é para outro endereço e o que passou de 7 dias.
+function limparFila() {
+  mudarFila((lista) => {
+    for (let k = lista.length - 1; k >= 0; k--) {
+      const item = lista[k], velho = agora() - item.em > VALIDADE_NA_FILA;
+      if (item.u === NUVEM && !velho) continue;
+      if (item.u === NUVEM && (!item.f || item.avisa)) {
+        avisoDaNuvem = "Marcas com mais de 7 dias não foram para o tempo real. Mande o resultado pelo WhatsApp.";
+      }
+      tirados.add(item.id);
+      lista.splice(k, 1);
+    }
+  });
+}
+
+async function mandarFila() {
+  const semFuncao = new Set(), travados = [];
+  for (;;) {
+    limparFila();
+    // PIN recusado não é reenviado sozinho: cada tentativa conta erro. Só anda quando a pessoa digitar de novo.
+    const presos = fila.filter((i) => i.espera).map((i) => i.c.p_pessoa).concat(travados);
+    if (aguardandoPin && sessao && sessao.n) presos.push(sessao.n);
+    else if (!pediuPin && sessao && sessao.n && presos.some((nome) => mesmaPessoa(nome, sessao.n))) perguntarPin("pin_invalido");
+    const item = fila.find((i) => !semFuncao.has(i.f || "") && !presos.some((nome) => mesmaPessoa(nome, i.c.p_pessoa)));
+    if (!item) return;
+    const pinEnviado = item.c.p_pin;
+    const [status, texto] = await chamarNuvem(item.u, item.k, item.f || "registrar_conferencia", item.c);
+    const decisao = respostaDaNuvem(status, texto, item.c.p_situacao);
+    mudarFila();
+    const atual = fila.find((i) => i.id === item.id);
+    if (!atual) continue;
+    if (decisao.pin) {
+      if (atual.c.p_pin !== pinEnviado) continue;  // digitou o PIN com o envio no ar
+      if (decisao.pin === "pin_invalido") {
+        esquecerPin(atual.c.p_pessoa);
+        alterarNaFila(atual.id, (i) => { i.espera = true; });
+      } else travados.push(atual.c.p_pessoa);  // travado não prova que o PIN está errado
+      // Uma vez: fechado o aviso, a trava da nuvem passa sozinha sem ele reabrir a cada rodada.
+      if (!aguardandoPin && !pediuPin && sessao && sessao.n && mesmaPessoa(sessao.n, atual.c.p_pessoa)) perguntarPin(decisao.pin);
+      continue;
+    }
+    if (!decisao.sai) {
+      // Leitura não assusta ninguém: vai no resultado do WhatsApp.
+      if (item.f === "registrar_leitura" && [401, 403, 404].includes(status)) { tirarDaFila(item.id); continue; }
+      alterarNaFila(item.id, (i) => {
+        if (i.c.p_tentativas !== undefined) i.c.p_tentativas = Math.min(99, i.c.p_tentativas + 1);
+      });
+      if (!decisao.pula) return;
+      semFuncao.add(item.f || "");
+      continue;
+    }
+    if (decisao.aviso && (!item.f || item.avisa)) {
+      avisoDaNuvem = item.avisa && decisao.aviso !== AVISOS_DA_NUVEM.sem_permissao ? item.recusa || AVISO_DA_CONTAGEM : decisao.aviso;
+    }
+    tirarDaFila(item.id);
+  }
+}
+
 async function enviarFila() {
-  if (enviando || aguardandoPin || !fila.length || navigator.onLine === false) return;
+  if (enviando || !fila.length || navigator.onLine === false) return;
   enviando = true;
   try {
-    while (fila.length) {
-      const item = fila[0];
-      const [status, texto] = await chamarNuvem(item.u, item.k, item.f || "registrar_conferencia", item.c);
-      const decisao = respostaDaNuvem(status, texto, item.c.p_situacao);
-      if (decisao.pin) {
-        aguardandoPin = true;
-        pedirPinDeNovo(decisao.pin);
-        break;
-      }
-      if (!decisao.sai) {
-        if (item.c.p_tentativas !== undefined) item.c.p_tentativas = Math.min(99, item.c.p_tentativas + 1);
-        guardar("orbiway:fila", fila);
-        break;
-      }
-      // Leitura recusada (ou função ainda não criada no Supabase) não assusta ninguém: vai no resultado do WhatsApp.
-      if (decisao.aviso && (!item.f || item.avisa)) {
-        avisoDaNuvem = item.avisa && decisao.aviso !== AVISOS_DA_NUVEM.sem_permissao ? item.recusa || AVISO_DA_CONTAGEM : decisao.aviso;
-      }
-      fila.shift();
-      guardar("orbiway:fila", fila);
-    }
+    // Uma aba de cada vez: duas mandando juntas trocariam a ordem da marca e do desfazer.
+    if (navigator.locks) await navigator.locks.request("orbiway-fila", { ifAvailable: true }, (trava) => trava && mandarFila());
+    else await mandarFila();
   } finally {
     enviando = false;
     pintarEstado();
@@ -1167,9 +1282,13 @@ function avisarSumido(cartao, i) {
 function pintarEstado() {
   const lugar = document.getElementById("estado-rt");
   if (!lugar) return;
-  const marcas = fila.filter((item) => !item.f || item.avisa).length;
-  const espera = marcas ? `${marcas} aguardando envio` : "";
-  lugar.textContent = [espera, avisoDaNuvem].filter(Boolean).join(" · ");
+  const marcas = fila.filter((item) => !item.f || item.avisa);
+  // Quem teve o PIN recusado: as marcas que vieram depois também esperam, mesmo sem ter sido tentadas.
+  const presas = new Map(fila.filter((item) => item.espera).map(({ c }) => [c.p_pessoa, 0]));
+  marcas.forEach(({ c }) => { if (presas.has(c.p_pessoa)) presas.set(c.p_pessoa, presas.get(c.p_pessoa) + 1); });
+  const livres = marcas.filter((item) => !presas.has(item.c.p_pessoa)).length;
+  lugar.textContent = [livres ? `${livres} aguardando envio` : "",
+    ...[...presas].filter(([, quantas]) => quantas).map(([nome, quantas]) => `${quantas} de ${nome} esperando o PIN`), avisoDaNuvem].filter(Boolean).join(" · ");
 }
 
 function ligarTempoReal() {
@@ -1228,8 +1347,8 @@ function cabecalho(marca, titulo, sub, entrada) {
 }
 
 // ---------------------------------------------------------------------------
-// Conferentes com PIN. O link novo leva a lista [nome, sal, impressão]: a impressão só serve para este link e o PIN
-// nunca viaja. Link sem a lista (gerado antes) segue com nome livre.
+// Conferentes com PIN. O link leva a lista [nome, "", "", quantidade]: nada do PIN viaja nele, quem confere é a
+// nuvem. As posições 2 e 3 vêm com conteúdo em link antigo e são ignoradas. Link sem a lista segue com nome livre.
 // ---------------------------------------------------------------------------
 const VOLTAS_DO_PIN = 20000;
 const TENTATIVAS_DO_PIN = 5, MINUTOS_DA_TRAVA = 5;
@@ -1244,12 +1363,30 @@ function minimoDoConferente(lista, nome, padrao) {
 // fim de minimoDoConferente
 const emHex = (bytes) => Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
 
-async function impressaoDoPin(idDoLink, nome, pin, salEmHex) {
+async function hashDoPin(pin, salEmHex) {
   const sal = Uint8Array.from(salEmHex.match(/../g).map((h) => parseInt(h, 16)));
   const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveBits"]);
-  const hash = emHex(await crypto.subtle.deriveBits({ name: "PBKDF2", salt: sal, iterations: VOLTAS_DO_PIN, hash: "SHA-256" }, base, 256));
-  const dados = new TextEncoder().encode(`${idDoLink}|${chaveDoNome(nome)}|${hash}`);
-  return emHex(await crypto.subtle.digest("SHA-256", dados)).slice(0, 20);
+  return emHex(await crypto.subtle.deriveBits({ name: "PBKDF2", salt: sal, iterations: VOLTAS_DO_PIN, hash: "SHA-256" }, base, 256));
+}
+
+// Para entrar sem internet: só vale neste celular e só depois de a nuvem ter dito "ok" aqui.
+const CHAVE_DO_CONFERIDO = "orbiway:conferido";
+async function lembrarPin(nome, pin) {
+  const sal = emHex(crypto.getRandomValues(new Uint8Array(16)));
+  const hash = await hashDoPin(pin, sal);
+  guardar(CHAVE_DO_CONFERIDO, { ...lembrar(CHAVE_DO_CONFERIDO), [chaveDoNome(nome)]: { sal, hash } });
+}
+function esquecerPin(nome) {
+  const guardados = lembrar(CHAVE_DO_CONFERIDO);
+  if (!guardados || !guardados[chaveDoNome(nome)]) return;
+  delete guardados[chaveDoNome(nome)];
+  guardar(CHAVE_DO_CONFERIDO, guardados);
+}
+
+// A nuvem aceita qualquer conferente ativo: quem é de filial não entra aqui (nao), e na chegada só entra a lista (sl).
+function podeEntrar(nome) {
+  const igual = (outro) => chaveDoNome(outro) === chaveDoNome(nome);
+  return !(rota.nao || []).some(igual) && (!rota.sl || conferentesDoLink().some(([n]) => igual(n)));
 }
 
 // Erros seguidos neste aparelho: o quinto trava a entrada por alguns minutos.
@@ -1266,22 +1403,26 @@ function contarErroDePin() {
 }
 const zerarErrosDePin = () => guardar(chaveDaTrava(), null);
 
-// "ok", "errado", "travado" ou "offline" (nome fora da lista e sem internet).
-async function verificarPin(nome, pin, pelaNuvem) {
-  // A nuvem aceita qualquer conferente ativo: quem é de filial não entra aqui (nao), e na chegada só entra a lista (sl).
-  if ((rota.nao || []).some((n) => chaveDoNome(n) === chaveDoNome(nome))) return "errado";
-  const achou = conferentesDoLink().find(([n]) => chaveDoNome(n) === chaveDoNome(nome));
-  if (rota.sl && !achou) return "errado";
-  // PIN trocado depois do link: a lista do link está velha, vale o que a nuvem diz.
-  if (achou && !(pelaNuvem && tempoReal())) return (await impressaoDoPin(rota.id, achou[0], pin, achou[1])) === achou[2] ? "ok" : "errado";
+// "ok", "errado", "travado", "offline" (sem internet e nunca entrou neste celular), "link_inexistente",
+// "link_expirado" ou "falhou". Só "errado" conta tentativa.
+async function verificarPin(nome, pin) {
+  if (!podeEntrar(nome)) return "errado";
   const rt = tempoReal();
   if (!rt) return "offline";
   const [status, texto] = await chamarNuvem(rt.u, rt.k, "conferir_pin", { p_link: rt.l, p_nome: nome, p_pin: pin });
-  if (status === 0) return achou ? (await impressaoDoPin(rota.id, achou[0], pin, achou[1])) === achou[2] ? "ok" : "errado" : "offline";
+  if (status === 0) {
+    const aqui = (lembrar(CHAVE_DO_CONFERIDO) || {})[chaveDoNome(nome)];
+    if (!aqui) return "offline";
+    return (await hashDoPin(pin, aqui.sal)) === aqui.hash ? "ok" : "errado";
+  }
   let resposta = "";
   try { resposta = JSON.parse(texto); } catch (e) { /* página de erro no lugar da resposta */ }
-  return resposta === "ok" ? "ok" : resposta === "travado" ? "travado" : "errado";
+  if (status !== 200) return "falhou";
+  if (resposta === "ok") { await lembrarPin(nome, pin); return "ok"; }
+  if (resposta === "pin_invalido") { esquecerPin(nome); return "errado"; }
+  return ["travado", "link_inexistente", "link_expirado"].includes(resposta) ? resposta : "falhou";
 }
+const PIN_TRAVADO_NA_NUVEM = "Muitos erros. Espere alguns minutos ou peça para destravar no PC.";
 
 // Quatro casas de vidro. Mostram `marcas` (o que vai em cada casa) e se fundem numa cápsula verde quando o número bate.
 const POSICOES_DAS_CASAS = [-96, -32, 32, 96];
@@ -1313,7 +1454,7 @@ function tremerCasas(fusao) {
 const TEMPO_DA_FUSAO = 750;
 
 // Quatro casas e o teclado numérico. Chama aoCerto(pin) quando o PIN bate.
-function tecladoDoPin(destino, nome, aoCerto, pelaNuvem) {
+function tecladoDoPin(destino, nome, aoCerto) {
   let digitos = "", aviso = "", ocupado = false, soltar = null, errou = false;
   const desenhar = () => {
     destino.innerHTML = "";
@@ -1345,9 +1486,10 @@ function tecladoDoPin(destino, nome, aoCerto, pelaNuvem) {
     ocupado = true;
     desenhar();
     const pin = digitos;
-    const r = await verificarPin(nome, pin, pelaNuvem);
+    const r = await verificarPin(nome, pin);
     if (r === "ok") {
       zerarErrosDePin();
+      entrouComPin(nome, pin);
       fundirCasas(destino.querySelector(".fusao"), "PIN aceito");
       if (navigator.vibrate) navigator.vibrate(60);
       return setTimeout(() => aoCerto(pin), TEMPO_DA_FUSAO);
@@ -1355,9 +1497,10 @@ function tecladoDoPin(destino, nome, aoCerto, pelaNuvem) {
     digitos = "";
     ocupado = false;
     errou = true;
-    if (r === "offline") aviso = "Sem internet: este nome não está na lista deste link.";
-    else if (r === "travado") aviso = `Muitos erros. Tente de novo em ${MINUTOS_DA_TRAVA} min.`;
-    else { contarErroDePin(); aviso = "PIN errado."; }
+    if (r === "offline") aviso = "Sem internet. A primeira entrada neste celular precisa dela.";
+    else if (r === "travado") aviso = PIN_TRAVADO_NA_NUVEM;
+    else if (r === "errado") { contarErroDePin(); aviso = "PIN errado."; }
+    else aviso = AVISOS_DA_NUVEM[r] || "Não consegui conferir o PIN agora. Tente de novo.";
     desenhar();
   };
   desenhar();
@@ -1395,7 +1538,11 @@ function escolherConferente(destino, aoEntrar, aoAcompanhar, escolhido) {
     }
     const grade = el("div", "nomes");
     nomes.forEach((nome, k) => {
-      grade.append(botao("nome-bt" + (k === 0 && i >= 0 ? " ultimo" : ""), nome, () => { estado.nome = nome; desenhar(); }));
+      grade.append(botao("nome-bt" + (k === 0 && i >= 0 ? " ultimo" : ""), nome, () => {
+        if (!exigePin()) return aoEntrar(nome, "");
+        estado.nome = nome;
+        desenhar();
+      }));
     });
     destino.append(grade);
     // Nome cadastrado depois do link: só com internet, o PIN é conferido na nuvem.
@@ -1425,22 +1572,21 @@ function sairDaSessao() {
   return sessao;
 }
 
-// Sessão salva com PIN (ou só acompanhando) volta direto; o PIN é conferido de novo contra a lista do link.
+// Sessão salva com PIN (ou só acompanhando) volta direto, sem perguntar à nuvem: ela confere em cada marca.
 async function sessaoSalvaValida() {
   if (!exigePin()) return null;
   const ultima = lembrar(`orbiway:sep:${rota.id}:ultima`);
   const salva = ultima ? lembrar(ultima) : null;
   if (!salva) return null;
   if (salva.so) return salva;
-  if (!salva.pin || !salva.n) return null;
-  return (await verificarPin(salva.n, salva.pin)) === "ok" ? salva : null;
+  return salva.pin && salva.n && podeEntrar(salva.n) ? salva : null;
 }
 
 // PIN aceito mas ainda sem tocar em Começar: fechou para responder alguém, volta com o que já tinha escolhido.
 const chaveDaEntrada = () => `orbiway:sep:${rota.id}:entrada`;
 async function entradaSalvaValida() {
   const salva = lembrar(chaveDaEntrada());
-  return salva && salva.pin && (await verificarPin(salva.n, salva.pin)) === "ok" ? salva : null;
+  return salva && salva.pin && exigePin() && podeEntrar(salva.n) ? salva : null;
 }
 
 function faixaDeAcompanhar() {
@@ -1457,7 +1603,7 @@ function pedirPinDeNovo(motivo) {
   const cabeca = el("header");
   cabeca.append(el("div", "marca", sessao.n), botao("trocar", "Fechar", () => { aguardandoPin = false; fundo.remove(); }));
   const corpo = el("div", "rolagem");
-  corpo.append(el("div", "pin-aviso", motivo === "travado" ? "Entrada travada por alguns minutos. Espere e digite o PIN." : "O PIN não confere."));
+  corpo.append(el("div", "pin-aviso", motivo === "travado" ? PIN_TRAVADO_NA_NUVEM : "O PIN não confere."));
   const teclado = el("div");
   corpo.append(teclado);
   fundo.append(cabeca, corpo);
@@ -1465,12 +1611,22 @@ function pedirPinDeNovo(motivo) {
   tecladoDoPin(teclado, sessao.n.toUpperCase(), (pin) => {
     sessao.pin = pin;
     salvar();
-    fila.forEach((item) => { if (item.c.p_pessoa === sessao.n) item.c.p_pin = pin; });
-    guardar("orbiway:fila", fila);
     aguardandoPin = false;
     fundo.remove();
     enviarFila();
-  }, true);
+    renovarAvisos();
+  });
+}
+// Digitar o PIN certo solta as marcas que esperavam por ele e manda a inscrição dos avisos outra vez: trocar o PIN
+// no PC tira os celulares da pessoa na nuvem.
+function entrouComPin(nome, pin) {
+  mudarFila((lista) => lista.forEach((item) => {
+    if (!mesmaPessoa(item.c.p_pessoa, nome)) return;
+    item.c.p_pin = pin;
+    delete item.espera;
+  }));
+  avisoRenovadoEm = "";
+  pediuPin = false;
 }
 // fim do bloco de PIN
 
@@ -1503,7 +1659,7 @@ function telaEntrada(salva) {
     });
     const liberar = () => {
       // O tempo real pede nome com 2 letras ou mais.
-      comecar.disabled = !((exigePin() ? escolha.ok : escolha.n.trim().length >= (tempoReal() ? 2 : 1)) && escolha.pa
+      comecar.disabled = !((temLista() ? escolha.ok : escolha.n.trim().length >= (tempoReal() ? 2 : 1)) && escolha.pa
         && (escolha.pa === "C" || (escolha.pt && escolha.dk)));
       const salva = !comecar.disabled && lembrar(chaveSessao({ pa: escolha.pa, pt: escolha.pa === "S" ? escolha.pt : "",
         n: escolha.n.trim().replace(/\s+/g, " ") }));
@@ -1519,7 +1675,7 @@ function telaEntrada(salva) {
       });
       return grade;
     };
-    if (exigePin()) {
+    if (temLista()) {
       const quem = el("div");
       if (escolha.ok) {
         const linha = el("div", "nome-escolhido ok");
@@ -1555,7 +1711,7 @@ function telaEntrada(salva) {
     resumo.append(`${quantos(rota.p.length, "pedido", "pedidos")} · ${quantos(itens, "item", "itens")} · `,
       el("b", "", quantos(volumes.length, "volume", "volumes")), el("br"),
       "Cada pessoa que separa abre o mesmo link no seu celular e confere o que pegou. O Orbiway junta tudo quando os resultados chegam.");
-    if (exigePin()) app.append(resumo);
+    if (temLista()) app.append(resumo);
     else app.append(el("div", "rotulo", "Seu nome"), nome, resumo);
     rodape.append(comecar);
     liberar();
@@ -1814,7 +1970,6 @@ function avisarQueAcabou(v, gaiola) {
   lidos.forEach((lido) => empilhar({ u: rt.u, k: rt.k, f: "registrar_endereco", avisa: true,
     recusa: "A nuvem não aceitou o aviso da gaiola. Avise o CD.",
     c: { p_link: rt.l, p_endereco: gaiola, p_lido: "-" + lido, p_pessoa: sessao.n, p_aparelho: aparelho(), p_registrado_em: quando } }));
-  guardar("orbiway:fila", fila);
   const avisados = lembrar(chaveDoAcabou()) || {};
   avisados[v.codigo] = [...(avisados[v.codigo] || []), gaiola];
   avisosDeGaiola += 1;
@@ -2681,7 +2836,7 @@ function telaNomeRec() {
     if (sessao.f !== undefined) return telaResumoRec();
     telaConfRec();
   };
-  if (exigePin()) {
+  if (temLista()) {
     const quem = el("div");
     app.append(quem);
     escolherConferente(quem, entrar, () => { entrarSoAcompanhando("R", ""); telaConfRec(); });
@@ -2895,7 +3050,6 @@ function empurrarRec(volumeId, situacao, segundos, como) {
   empilhar({ u: rt.u, k: rt.k, c: { p_link: rt.l, p_volume: volumeId, p_papel: "recebimento",
     p_parte: PARTE_DO_COMO[como] || "todos", p_pessoa: sessao.n, p_aparelho: aparelho(), p_situacao: situacao,
     p_tentativas: 0, p_conferido_em: quando, p_doca: null } });
-  guardar("orbiway:fila", fila);
   pintarEstado();
   enviarFila();
 }
@@ -2914,7 +3068,6 @@ function guardarSobra(codigo, formato) {
       empilhar({ u: rt.u, k: rt.k, f: "registrar_leitura", c: { p_link: rt.l, p_volume: "sobra",
         p_codigo: codigo.slice(0, 60), p_formato: String(formato || "").slice(0, 20), p_pessoa: sessao.n,
         p_aparelho: aparelho(), p_papel: "recebimento", p_lido_em: new Date(Math.round((sessao.i + segundos) * 1000)).toISOString() } });
-      guardar("orbiway:fila", fila);
       enviarFila();
     }
   }
@@ -3237,7 +3390,6 @@ function leituraRec(volume, codigo, formato, segundos) {
   empilhar({ u: rt.u, k: rt.k, f: "registrar_leitura", c: { p_link: rt.l, p_volume: volume,
     p_codigo: codigo.slice(0, 60), p_formato: String(formato || "").slice(0, 20), p_pessoa: sessao.n,
     p_aparelho: aparelho(), p_papel: "recebimento", p_lido_em: new Date(Math.round((sessao.i + segundos) * 1000)).toISOString() } });
-  guardar("orbiway:fila", fila);
   enviarFila();
 }
 
@@ -4079,7 +4231,7 @@ function telaNomeE() {
     abaE = "a";
     telaContagem();
   };
-  if (exigePin()) {
+  if (temLista()) {
     const quem = el("div");
     app.append(quem);
     escolherConferente(quem, entrar, () => { entrarSoAcompanhando("E", ""); abaE = "a"; telaContagem(); });
@@ -4334,7 +4486,6 @@ function registrarContagem(it, quantidades, mexidos) {
       c: { p_link: rt.l, p_codigo: it.codigo, p_armazem: it.armazem, p_volume: i + 1, p_quantidade: quantidade,
         p_pessoa: sessao.n, p_aparelho: aparelho(), p_contado_em: quando } });
   });
-  guardar("orbiway:fila", fila);
   pintarEstado();
   enviarFila();
 }
@@ -4408,7 +4559,6 @@ function registrarAchado(achado) {
   empilhar({ u: rt.u, k: rt.k, f: "registrar_contagem", avisa: true,
     c: { p_link: rt.l, p_codigo: achado.c, p_armazem: achado.a, p_volume: achado.v, p_quantidade: achado.q,
       p_pessoa: sessao.n, p_aparelho: aparelho(), p_contado_em: new Date(instante).toISOString() } });
-  guardar("orbiway:fila", fila);
   pintarEstado();
   enviarFila();
 }
@@ -5065,7 +5215,6 @@ function registrarEnderecos(registros) {
         p_registrado_em: new Date(quando).toISOString() } });
   });
   guardarGaiolas();
-  guardar("orbiway:fila", fila);
   enviarFila();
   registros.forEach(([endereco, lido]) => { if (lido && lido[0] !== "-" && !ehPulmao(endereco)) fecharAviso(endereco); });
 }
@@ -5484,7 +5633,8 @@ const PAPEIS_DO_AVISO = { abastece: ["Eu abasteço", "com som", "Abasteço"], ac
 const AVISO_SEM_NUVEM = "Os avisos ainda não foram ligados na nuvem.";
 const AVISO_SEM_INTERNET = "Sem internet. Tente de novo.";
 const ESPERA_DO_AVISO = 20000;
-let avisoRenovadoEm = "", pedidosVistos = null, pedidoDeAbrir = false;
+const AVISO_COM_PROBLEMA = "Avisos com problema";
+let avisoComProblema = false, avisoRenovadoEm = "", pedidosVistos = null, pedidoDeAbrir = false;
 
 const diaDeHoje = () => new Date().toDateString();
 const temPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
@@ -5501,10 +5651,12 @@ function avisosLigados() {
 // "" quando a nuvem aceitou; senão o texto para a tela.
 function erroDoAviso(status, situacao) {
   if (status === 404) return AVISO_SEM_NUVEM;
-  if (status !== 200) return AVISO_SEM_INTERNET;
+  if (status === 0) return AVISO_SEM_INTERNET;
+  if (status !== 200) return AVISO_COM_PROBLEMA;
   if (situacao === "ok") return "";
   // O quinto PIN errado trava a pessoa: não insiste, pede de novo.
   if (situacao === "pin_invalido" || situacao === "travado") {
+    if (situacao === "pin_invalido") esquecerPin(sessao.n);
     aguardandoPin = true;
     pedirPinDeNovo(situacao);
     return "Digite o PIN de novo.";
@@ -5555,13 +5707,13 @@ async function ligarAvisos(papel) {
   if (!temPush()) return "Este celular não recebe avisos. Use o Chrome atualizado no Android.";
   const quem = sessao;
   const permissao = await Notification.requestPermission();
-  if (permissao === "denied") return "O Chrome está bloqueando os avisos desta página. Libere no cadeado, ao lado do endereço.";
+  if (permissao === "denied") return "O Chrome está bloqueando os avisos desta página. Toque no ícone à esquerda do endereço, depois Permissões e Notificações. Se não aparecer, libere as notificações do Chrome nas configurações do Android.";
   if (permissao !== "granted") return "Toque em Permitir para receber os avisos.";
   if (sessao !== quem) return "";
   const erro = await enviarInscricao(papel);
   if (!erro && sessao === quem) {
     guardar(CHAVE_DOS_AVISOS, { n: quem.n, papel, dia: diaDeHoje() });
-    guardar("orbiway:avisos-enviado", diaDeHoje());
+    avisoComProblema = false;
   }
   return erro;
 }
@@ -5582,12 +5734,18 @@ function desligarAoTrocar() {
   guardar(CHAVE_DOS_AVISOS, null);
 }
 
-// Uma vez por dia manda de novo sem perguntar: o Chrome pode ter trocado o endereço da inscrição.
+// Uma vez a cada abertura manda de novo sem perguntar: o Chrome pode ter trocado o endereço da inscrição, e a nuvem
+// tira os celulares de quem trocou o PIN.
 async function renovarAvisos() {
-  const ligado = avisosLigados(), vez = sessao && `${diaDeHoje()} ${sessao.n}`;
-  if (!ligado || aguardandoPin || avisoRenovadoEm === vez || lembrar("orbiway:avisos-enviado") === diaDeHoje()) return;
+  const ligado = avisosLigados(), vez = sessao && sessao.n;
+  if (!ligado || aguardandoPin || avisoRenovadoEm === vez) return;
   avisoRenovadoEm = vez;
-  if (!(await enviarInscricao(ligado.papel))) guardar("orbiway:avisos-enviado", diaDeHoje());
+  const erro = await enviarInscricao(ligado.papel);
+  const semInternet = erro === AVISO_SEM_INTERNET || navigator.onLine === false;
+  if (erro && semInternet) avisoRenovadoEm = "";  // tenta de novo quando a internet voltar
+  avisoComProblema = Boolean(erro) && !semInternet;
+  const linha = document.querySelector(".avisos-linha");
+  if (linha && !linha.querySelector(".escolha")) linha.replaceWith(linhaDosAvisos());
 }
 
 function linhaDosAvisos() {
@@ -5608,6 +5766,9 @@ function linhaDosAvisos() {
       });
       if (ligado) linha.append(botao("escolha", "Desligar avisos", () => tentar(desligarAvisos)));
       linha.append(botao("trocar", "voltar", () => mostrar(false)));
+    } else if (ligado && avisoComProblema) {
+      linha.append(el("span", "retorno errado", AVISO_COM_PROBLEMA),
+        botao("trocar", "tentar de novo", () => tentar(() => ligarAvisos(ligado.papel))));
     } else if (ligado) {
       linha.append(el("span", "", `Avisos ligados · ${PAPEIS_DO_AVISO[ligado.papel][2]}`), botao("trocar", "mudar", () => mostrar(true)));
     } else linha.append(botao("btn", "Ativar avisos neste celular", () => mostrar(true)));
@@ -5684,6 +5845,7 @@ async function buscarEnderecos() {
   if (!resposta) return;
   // PIN recusado: parar de perguntar, o quinto erro trava a pessoa.
   if (resposta.situacao === "pin_invalido" || resposta.situacao === "travado") {
+    if (resposta.situacao === "pin_invalido") esquecerPin(quem.n);
     aguardandoPin = true;
     return pedirPinDeNovo(resposta.situacao);
   }
@@ -5736,6 +5898,7 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("mess
 (async () => {
   await recuperarDoCofre();
   fila = lembrar("orbiway:fila") || [];  // a do cofre pode ter marca que ainda não foi para a nuvem
+  mudarFila();
   try {
     iniciar(await abrir(codigoDaRota(location.hash)), "");
   } catch (erro) {
